@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env*
+*.pem
+*.key
+*.pfx
+certs/
+.omo
+*phase1/
+.playwright-mcp

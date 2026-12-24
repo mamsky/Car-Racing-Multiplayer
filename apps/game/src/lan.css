@@ -1,0 +1,47 @@
+:root {
+  --lan-space: .5rem;
+  --lan-control: 3rem;
+  --lan-error: #ff9485;
+  --lan-hud-width: 19rem;
+}
+
+.entry-error { color: var(--lan-error) }
+.entry button:disabled, .lan-panel button:disabled { opacity: .6; cursor: not-allowed; filter: none; transform: none }
+.lan-roster { margin: 0; padding: 0; list-style: none }
+.lan-roster li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lan-space) }
+.lan-roster li > span { min-width: 0; overflow-wrap: anywhere }
+.lan-roster li > :last-child:not(span) { flex: none; color: var(--sub) }
+.lan-panel .lan-roster li { padding-block: var(--lan-space); border-bottom: 1px solid color-mix(in srgb, var(--ink) 25%, transparent) }
+.lan-hud .speed { top: 0; bottom: auto }
+.lan-hud .lan-roster {
+  top: calc(var(--lan-control) + 4 * var(--lan-space)); left: 0;
+  width: min(100%, var(--lan-hud-width)); padding: var(--lan-space); font-size: .875rem;
+}
+.lan-hud .alert { top: auto; bottom: calc(var(--lan-control) + 2 * var(--lan-space)) }
+.lan-exit { right: 0; bottom: 0; pointer-events: auto }
+.lan-phone { left: 0; bottom: 0; display: grid; justify-items: start; gap: var(--lan-space); pointer-events: auto }
+.lan-pad { display: none }
+
+@media (any-pointer: coarse) {
+  .lan-pad {
+    inset: auto 0 max(0px, env(safe-area-inset-bottom)); display: flex;
+    gap: var(--lan-space); justify-content: space-between;
+  }
+  .lan-pad > div { display: grid; grid-template-columns: repeat(2, minmax(var(--lan-control), 1fr)); gap: var(--lan-space) }
+  .lan-pad button { pointer-events: auto; touch-action: none; user-select: none; padding: 0 var(--lan-space); min-height: var(--lan-control) }
+  .lan-pad [data-control="nitro"] { grid-column: 2 }
+  .lan-pad [data-control="gas"] { color: var(--base); background: var(--lime) }
+  .lan-pad button:active { color: var(--base); background: var(--ink); transform: none }
+  .lan-exit, .lan-phone { bottom: calc(2 * var(--lan-control) + 2 * var(--lan-space) + env(safe-area-inset-bottom)) }
+  .lan-hud .alert { bottom: calc(4 * var(--lan-control) + 4 * var(--lan-space) + env(safe-area-inset-bottom)) }
+}
+
+@media (max-width: 560px), (max-height: 480px) {
+  .lan-hud .lan-roster { top: calc(var(--lan-control) + 2 * var(--lan-space)); width: min(100%, 16rem) }
+  .lan-hud .count { top: 42%; line-height: 1 }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .lan-hud .lan-roster { width: min(33%, 16rem) }
+  .lan-hud .count { top: 25% }
+}

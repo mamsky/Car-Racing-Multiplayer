@@ -1,0 +1,84 @@
+:root {
+  --base: #101416; --panel: #232b30; --ink: #f6faf9; --sub: #b9c5c8; --lime: #c0ff52;
+  font: 16px/1.5 'Trebuchet MS', sans-serif;
+  background: var(--base); color: var(--ink); color-scheme: dark;
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+#track, .overlay { position: fixed; inset: 0; width: 100%; height: 100% }
+.overlay {
+  display: flex; overflow: auto; padding: 40px 6vw;
+  background: linear-gradient(90deg, #101416fa, #101416e8 26%, #10141600 76%);
+}
+section { width: min(500px,100%); margin-block: auto }
+.route, label { font-weight: bold; text-transform: uppercase; letter-spacing: .16em; font-size: .94rem }
+.route { display: flex; align-items: center; gap: 16px }
+.route::before {
+  content: ''; width: 40px; height: 16px; transform: skew(-25deg); margin-left: 4px;
+  background: repeating-linear-gradient(90deg,var(--lime) 0 9px, transparent 9px 14px);
+}
+h1,h2 { margin: 24px 0; font-style: italic; line-height: 1; letter-spacing: -.055em }
+h1 { font-size: clamp(52px, 8vw, 120px) }
+h1 span, a { color: var(--lime) }
+h2 { font-size: clamp(32px, 4vw, 56px) }
+p { max-width: 37ch; font-size: 1.125rem; margin: 16px 0; text-wrap: pretty }
+.actions,.pair { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 32px }
+button {
+  color: var(--ink); background: var(--panel); font: bold 1rem/1.25 'Trebuchet MS', sans-serif;
+  padding: 16px 24px; border: 0; border-radius: 8px;
+}
+button { cursor: pointer; min-height: 48px; box-shadow: inset 0 1px #ffffff29 }
+button:hover { filter: brightness(1.18) }
+button:active { transform: translateY(2px); filter: brightness(.92) }
+.primary { background: var(--lime); color: var(--base); min-width: 144px }
+.back { text-decoration: underline; text-underline-offset: 4px; background: var(--base); box-shadow: none }
+:focus-visible { outline: 3px solid white; outline-offset: 4px }
+.pair { gap: 24px; margin-block: 24px }
+.pair div { flex: 1 1 190px; overflow-wrap: anywhere }
+.pair p, .local { font-size: 1rem; margin: 8px 0 0 }
+.pair canvas { display: block; max-width: 100%; height: auto }
+.local { max-width: 46ch; color: var(--sub) }
+output { display: block; font: bold 3rem/1.25 monospace; letter-spacing: .12em }
+.hud { position: fixed; inset: clamp(8px,2vw,32px); pointer-events: none; font-weight: bold }
+.board,.connection button { background: #101416eb; padding: 12px 16px; border-radius: 8px; box-shadow: inset 0 1px #ffffff24,0 3px 12px #10141626 }
+.hud > * { position: absolute }
+.hud small { display: block; color: var(--sub); font: bold 14px/1.5 monospace }
+.lap,.timing { top: 0; font-size: clamp(20px,2.3vw,36px); line-height: 1.15 }
+.lap,.speed strong,.count { font-style: italic; font-weight: 900 }
+.lap { left: 0; color: var(--lime) }
+.timing,.steering,.count,.alert { left: 50%; transform: translateX(-50%); text-align: center }
+time { font-family: monospace; font-variant-numeric: tabular-nums }
+.connection { top: 0; right: 0; display: flex; gap: 8px; text-align: right; align-items: start }
+.connection button { pointer-events: auto }
+.keys small { max-width: 22ch }
+.count { top: 20%; color: var(--lime); font-size: clamp(56px,16vh,160px); text-shadow: 0 5px 0 var(--base),0 0 32px #101416cc; -webkit-text-stroke: 2px var(--base) }
+.alert { top: 25%; color: var(--lime); text-transform: uppercase; letter-spacing: .08em }
+.map { left: 0; bottom: 0; width: clamp(68px,17vh,180px); padding: 6px }
+.steering { bottom: 0; width: min(25vw,236px); padding: 6px 10px }
+.speed { right: 0; bottom: 0; text-align: right }
+.speed strong { font-size: clamp(36px,7vh,84px); line-height: 1; letter-spacing: -.05em }
+progress { vertical-align: middle; width: clamp(56px,10vw,144px); accent-color: var(--lime) }
+.results > div { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid #ffffff40; font-size: 20px }
+.results time { margin-left: auto }
+.results b { text-transform: uppercase; font-size: 14px; letter-spacing: .08em }
+.results b,.faster,.hud .faster { color: var(--lime) }
+.slower,.hud .slower { color: #ff9485 }
+@media (max-width: 960px) {
+  .keys,.connection kbd { display: none }
+  .board,.connection button { padding: 8px }
+  .hud small { font-size: 12px }
+}
+kbd { color: var(--sub); margin-left: 8px }
+@media (max-width: 1000px) { .overlay { background: linear-gradient(90deg,#101416f5,#101416c9 60%,#10141655) } }
+@media (max-width: 560px) {
+  .overlay { padding: 24px; background: linear-gradient(#101416ee,#101416ce 55%,#10141688) }
+  h1 { font-size: 17vw }
+  .actions button { width: 100% }
+  .connection { top: 68px }
+  .connection .board { font-size: 14px }
+  .timing { left: auto; right: 0; transform: none }
+  .steering { bottom: 88px; width: 40vw }
+  .map { width: 80px }
+  .count,.alert { top: max(140px,25%) }
+}
+@media (prefers-reduced-motion: reduce) { button:active { transform: none } }

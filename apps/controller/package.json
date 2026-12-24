@@ -1,0 +1,6 @@
+{
+  "name": "@tiltracer/controller", "private": true, "type": "module",
+  "scripts": { "build": "vite build --base=/c/" },
+  "dependencies": { "@tiltracer/config": "workspace:*", "@tiltracer/protocol": "workspace:*" },
+  "devDependencies": { "vite": "8.4.5" }
+}

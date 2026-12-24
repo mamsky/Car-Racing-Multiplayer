@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from 'react'
+import type { engine } from './engine.ts'
+import { Entry } from './entry.tsx'
+import { clock, Results } from './hud.tsx'
+import { host, type HostState } from './host.ts'
+import { lanInput } from './lan-input.ts'
+import { lanSession } from './lan-session.ts'
+import type { Room } from './lan-state.ts'
+import { PhonePanel, phoneStatus } from './phone-panel.tsx'
+import { TouchPad } from './touch-pad.tsx'
+
+export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof engine>; readonly exit: () => void }) {
+  const [room, setRoom] = useState<Room | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [phone, setPhone] = useState<HostState | null>(null)
+  const [phoneOpen, setPhoneOpen] = useState(false)
+  const session = useRef<ReturnType<typeof lanSession> | null>(null)
+  const input = useRef<ReturnType<typeof lanInput> | null>(null)
+  const remote = useRef<ReturnType<typeof host> | null>(null)
+  const sent = useRef('')
+  const phoneButton = useRef<HTMLButtonElement>(null)
+  const own = room?.type === 'race' ? room.players.find(player => player.id === room.you) : undefined
+
+  useEffect(() => () => {
+    remote.current?.close()
+    input.current?.close()
+    session.current?.close()
+    view.live(null)
+  }, [view])
+
+  function disconnectPhone() {
+    remote.current?.close()
+    remote.current = null
+    sent.current = ''
+    setPhone(null)
+    setPhoneOpen(false)
+  }
+
+  function startPhone() {
+    remote.current?.close()
+    sent.current = ''
+    remote.current = host(state => {
+      if (state.phase === 'waiting' || state.phase === 'offline' || state.phase === 'expired') sent.current = ''
+      setPhone(state)
+    }, { multiplayer: true })
+  }
+
+  function connect(name: string, code?: string) {
+    if (session.current) return
+    setError('')
+    setBusy(true)
+    let driving = false
+    const next = lanSession(code ? { type: 'join', name, code } : { type: 'create', name }, update => {
+      setRoom(update)
+      setBusy(false)
+      if (update.type !== 'race') return
+      view.live(update)
+      const driver = update.players.find(player => player.id === update.you)
+      driving = driver !== undefined && !driver.finished
+      if (driving && driver) {
+        input.current ??= lanInput(() => driving, local => next.send(remote.current?.read() ?? local))
+        const status = driver.count >= 0 ? 'COUNTDOWN' : 'RACING'
+        const key = `${status}:${driver.lap}:${driver.count}`
+        if (sent.current !== key && remote.current?.raceState(status, driver.lap, driver.time,
+          driver.count >= 0 ? driver.count : undefined)) sent.current = key
+      } else {
+        input.current?.close()
+        input.current = null
+        if (remote.current) disconnectPhone()
+      }
+    }, (reason, closed) => {
+      setError(reason)
+      setBusy(false)
+      if (!closed) return
+      driving = false
+      disconnectPhone()
+      input.current?.close()
+      input.current = null
+      session.current = null
+      view.live(null)
+      setRoom(previous => previous?.type === 'race' && previous.players.some(player => player.id === previous.you && player.finished) ? previous : null)
+    })
+    session.current = next
+  }
+
+  if (!room) return <Entry connect={connect} exit={exit} error={error} busy={busy} />
+  function dismissPhonePanel() {
+    setPhoneOpen(false)
+    phoneButton.current?.focus()
+  }
+  const phoneControl = <button ref={phoneButton} aria-expanded={phoneOpen} onClick={() => {
+    if (!remote.current) startPhone()
+    setPhoneOpen(true)
+  }}>Hubungkan HP</button>
+  const phonePanel = phoneOpen && <PhonePanel phone={phone} inRace={room.type === 'race'} close={dismissPhonePanel}
+    disconnect={() => { disconnectPhone(); phoneButton.current?.focus() }} retry={startPhone}
+    approve={approved => remote.current?.approve(approved)} />
+  if (room.type === 'lobby') {
+    const hosting = room.players[0]?.id === room.you
+    return <><div className="overlay" inert={phoneOpen}><section className="lan-panel">
+      <div className="route">Sirkuit Arunika · Multiplayer</div>
+      <h2>Ruang balapan</h2>
+      <label htmlFor="lan-code">Kode room</label><output id="lan-code">{room.code}</output>
+      <p>Bagikan kode enam digit ke pemain di Wi-Fi yang sama.</p>
+      <ul className="lan-roster" aria-label="Pemain di room">
+        {room.players.map((player, index) => <li key={player.id}>
+          <span>{player.name}{player.id === room.you && ' (Anda)'}</span>{index === 0 && <small>Host</small>}
+        </li>)}
+      </ul>
+      <p className="local" role="status">{room.players.length}/4 pemain · {hosting
+        ? room.players.length < 2 ? 'Menunggu satu pemain lagi.' : 'Siap balapan.'
+        : 'Menunggu host memulai balapan.'}</p>
+      {error && <p className="entry-error" role="alert">{error}</p>}
+      <p className="local" role="status">{phoneStatus(phone)}</p>
+      <div className="actions">
+        {hosting && <button className="primary" disabled={room.players.length < 2} onClick={() => {
+          setError('')
+          session.current?.start()
+        }}>Mulai balapan</button>}
+        {phoneControl}
+        <button className="back" onClick={exit}>Menu utama</button>
+      </div>
+    </section></div>{phonePanel}</>
+  }
+  if (!own) return null
+
+  const standings = [...room.players].sort((a, b) => Number(b.finished) - Number(a.finished)
+    || (a.finished && b.finished ? a.time - b.time : b.passed - a.passed) || a.id - b.id)
+  if (own.finished) return <div className="overlay"><section className="lan-panel">
+    <Results data={own} />
+    <h3>Hasil multiplayer</h3>
+    <ol className="lan-roster" aria-label="Hasil multiplayer">
+      {standings.map((player, index) => <li key={player.id}>
+        <span>{index + 1}. {player.name}{player.id === room.you && ' (Anda)'}</span>
+        {player.finished ? <time>{clock(player.time)}</time> : <small>Masih balapan</small>}
+      </li>)}
+    </ol>
+    {error && <p className="entry-error" role="status">{error}</p>}
+    <div className="actions"><button className="primary" onClick={exit}>Menu utama</button></div>
+  </section></div>
+
+  return <><div className="hud lan-hud" inert={phoneOpen}>
+    <div className="board lap">LAP {own.lap}/3<small><time>{clock(own.time)}</time></small></div>
+    <div className="board speed"><strong>{own.kmh}</strong> km/h
+      <small>NITRO <progress max="1" value={own.nitro} aria-label="Nitro" /></small>
+    </div>
+    <ol className="board lan-roster" aria-label="Posisi pemain">
+      {standings.map((player, index) => <li key={player.id}>
+        <span>{index + 1}. {player.name}{player.id === room.you && ' (Anda)'}</span>
+        <small>{player.finished ? 'Finis' : `Lap ${player.lap}/3`}</small>
+      </li>)}
+    </ol>
+    {own.count >= 0 ? <strong className="count" role="status">{own.count || 'GO!'}</strong>
+      : (own.notice || error) && <div className="board alert" role="status">{error || own.notice}</div>}
+    <div className="lan-exit"><button onClick={exit}>Keluar balapan</button></div>
+    <div className="lan-phone">
+      <small className="board" role="status">{phoneStatus(phone)}</small>
+      {phoneControl}
+    </div>
+    <TouchPad input={input} />
+  </div>{phonePanel}</>
+}
