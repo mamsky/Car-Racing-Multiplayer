@@ -62,6 +62,42 @@ docker compose -f compose.vps.yaml up -d --build --wait
 
 Reverse proxy di host harus meneruskan header `Host` dan `Origin` asli ke `127.0.0.1:18443`, karena server memeriksanya saat upgrade WebSocket.
 
+Contoh satu VPS yang sudah memakai nginx di port 80 (loopback) plus Cloudflare Tunnel untuk situs lain:
+
+1. Server block nginx yang meneruskan ke game, termasuk header upgrade WebSocket:
+
+```nginx
+server {
+    listen 127.0.0.1:80;
+    listen [::1]:80;
+    server_name car-racing.contoh.id;
+
+    location / {
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_pass http://127.0.0.1:18443;
+    }
+}
+```
+
+2. Ingress cloudflared untuk hostname itu, sebelum aturan `http_status:404`:
+
+```yaml
+  - hostname: car-racing.contoh.id
+    service: http://127.0.0.1:80
+    originRequest:
+      httpHostHeader: car-racing.contoh.id
+```
+
+3. Arahkan DNS hostname ke tunnel (dashboard Cloudflare atau `cloudflared tunnel route dns <tunnel> car-racing.contoh.id`), lalu muat ulang nginx dan cloudflared.
+
+Dengan alur ini tidak ada port publik yang dibuka (`443` tidak dipakai); `PUBLIC_ORIGIN` tetap `https://$DOMAIN` karena browser mengakses lewat Cloudflare.
+
 ### Semua mode
 
 Buka `https://car-racing.contoh.id/` di PC dan HP. Semua peserta memakai domain yang sama; room berada di proses server yang sama. Untuk sensor gerak, buka alamat bagian `https://` di semua perangkat.
