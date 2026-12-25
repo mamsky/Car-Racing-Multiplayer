@@ -5,7 +5,7 @@ services:
     image: tiltracer:lan
     build: .
     environment:
-      PUBLIC_ORIGIN: "https://${DOMAIN:?Isi DOMAIN dengan nama domain, misalnya car-racing.contoh.id}"
+      PUBLIC_ORIGIN: "https://${DOMAIN:?Isi DOMAIN dengan nama domain, misalnya car-racing.contoh.id}${VPS_ORIGIN_SUFFIX:-}"
       TUNNEL_PORT: "18443"
     ports:
       - target: 18443
@@ -29,12 +29,14 @@ services:
       retries: 3
 
   proxy:
+    profiles: [proxy]
     image: caddy:2-alpine
     depends_on:
       game:
         condition: service_healthy
     environment:
       DOMAIN: "${DOMAIN:?Isi DOMAIN dengan nama domain, misalnya car-racing.contoh.id}"
+      ACME_EMAIL: "${ACME_EMAIL:-}"
     ports:
       - target: 80
         published: "80"
@@ -58,6 +60,70 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+
+  tls:
+    profiles: [tls]
+    image: tiltracer:lan
+    pull_policy: never
+    depends_on:
+      game:
+        condition: service_healthy
+    environment:
+      PUBLIC_ORIGIN: "https://${DOMAIN:?Isi DOMAIN dengan nama domain, misalnya car-racing.contoh.id}:443"
+      TUNNEL_PORT: "443"
+      TLS_CERT: /certs/fullchain.pem
+      TLS_KEY: /certs/privkey.pem
+    ports:
+      - target: 443
+        published: "443"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./vps/tls/fullchain.pem
+        target: /certs/fullchain.pem
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./vps/tls/privkey.pem
+        target: /certs/privkey.pem
+        read_only: true
+        bind: { create_host_path: false }
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - |
+          const fs = require('node:fs');
+          const https = require('node:https');
+          const tls = require('node:tls');
+          const { hostname } = new URL(process.env.PUBLIC_ORIGIN);
+          const options = {
+            method: 'HEAD',
+            ca: fs.readFileSync('/certs/fullchain.pem'),
+            checkServerIdentity: (_, cert) => tls.checkServerIdentity(hostname, cert)
+          };
+          let code = 0;
+          let pending = 2;
+          for (const path of ['/', '/controller']) {
+            const req = https.request('https://127.0.0.1:443' + path, options, response => {
+              if (response.statusCode !== 200) code = 1;
+              response.resume();
+              if (--pending === 0) process.exit(code);
+            });
+            req.on('error', () => process.exit(1));
+            req.end();
+          }
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
 
 volumes:
   caddy-data:

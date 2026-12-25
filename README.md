@@ -76,34 +76,74 @@ Jika HP dijeda atau putus, balapan multiplayer tetap berjalan. Gunakan keyboard 
 
 ## VPS (domain publik, HTTPS)
 
-Untuk mengakses game dan multiplayer lewat domain publik, jalankan server di VPS Linux yang punya Docker. Konfigurasi ini memakai Caddy sebagai reverse proxy yang mengurus sertifikat Let's Encrypt secara otomatis, jadi HP tidak perlu memasang CA lokal seperti di LAN.
+Untuk mengakses game dan multiplayer lewat domain publik, jalankan server di VPS Linux yang punya Docker. Ada tiga mode, dipilih lewat profil Compose:
 
-Prasyarat: Docker + Docker Compose di VPS, port 80 dan 443 terbuka, dan DNS domain sudah mengarah ke IP VPS sebelum menjalankan Compose. Sertifikat dibuat lebih dulu oleh Caddy; jika DNS belum mengarah, penerbitan ulang mungkin ditolak sementara oleh Let's Encrypt.
+| Mode | Layanan | Port host yang dipakai | Cocok untuk |
+| --- | --- | --- | --- |
+| Caddy (default) | `game` + `proxy` | 80, 443 | VPS yang port 80 dan 443-nya bebas |
+| TLS langsung | `game` + `tls` | 443 | VPS yang port 80 dipakai layanan lain (nginx/Apache/IIS) dan sertifikat sudah diurus di luar |
+| Tunnel | `game` | hanya 127.0.0.1:18443 | Pakai `cloudflared` atau reverse proxy yang sudah ada |
 
-1. Salin proyek ke VPS (misalnya lewat `git clone` dari repositori Anda). Di folder proyek:
+Prasyarat dasar: Docker + Docker Compose di VPS, dan DNS domain sudah mengarah ke IP VPS sebelum menjalankan Compose.
+
+Pilih mode, salin proyek ke VPS (misalnya lewat `git clone`), lalu di folder proyek:
+
+### Mode Caddy (port 80 dan 443 bebas)
+
+Sertifikat Let's Encrypt dibuat dan diperbarui otomatis oleh Caddy, jadi HP tidak perlu memasang CA lokal seperti di LAN. Port 80 dan 443 harus terbuka dan tidak dipakai layanan lain.
+
+```bash
+export DOMAIN=car-racing.contoh.id
+export ACME_EMAIL=email-anda@contoh.id   # opsional
+docker compose -f compose.vps.yaml --profile proxy up -d --build --wait
+docker compose -f compose.vps.yaml ps
+docker compose -f compose.vps.yaml logs proxy
+```
+
+### Mode TLS langsung (port 80 sudah dipakai)
+
+Server HTTPS dimasukkan ke jaringan Docker tanpa memakai port 80. Anda menyiapkan sertifikatnya sendiri (misalnya dari `certbot certonly --standalone` atau penyedia lain), lalu letakkan sebagai `vps/tls/fullchain.pem` dan `vps/tls/privkey.pem`:
+
+```bash
+mkdir -p vps/tls
+# salin sertifikat domain ke vps/tls/fullchain.pem dan kunci privat ke vps/tls/privkey.pem
+export DOMAIN=car-racing.contoh.id
+docker compose -f compose.vps.yaml --profile tls up -d --build --wait
+docker compose -f compose.vps.yaml ps
+docker compose -f compose.vps.yaml logs tls
+```
+
+Cek di VPS tidak ada proses lain yang memegang port 443 sebelum menjalankan ini:
+
+```bash
+sudo ss -ltnp '( sport = :443 )'
+```
+
+Jika sertifikat diperbarui, salin ulang ke `vps/tls/` lalu jalankan `docker compose -f compose.vps.yaml --profile tls up -d` agar kontainer memuat berkas baru.
+
+### Mode tunnel (tanpa membuka port publik)
+
+Hanya `game` yang berjalan, mendengarkan di `127.0.0.1:18443`. Arahkan reverse proxy yang sudah ada atau `cloudflared` ke port itu:
 
 ```bash
 export DOMAIN=car-racing.contoh.id
 docker compose -f compose.vps.yaml up -d --build --wait
 ```
 
-`--wait` menunggu healthcheck. Lalu periksa:
+Reverse proxy di host harus meneruskan header `Host` dan `Origin` asli ke `127.0.0.1:18443`, karena server memeriksanya saat upgrade WebSocket.
 
-```bash
-docker compose -f compose.vps.yaml ps
-docker compose -f compose.vps.yaml logs proxy
-```
+### Semua mode
 
-2. Buka `https://car-racing.contoh.id/` di PC dan HP. Semua peserta memakai domain yang sama; room berada di proses server yang sama. Untuk sensor gerak, buka alamat bagian `https://` di semua perangkat.
+Buka `https://car-racing.contoh.id/` di PC dan HP. Semua peserta memakai domain yang sama; room berada di proses server yang sama. Untuk sensor gerak, buka alamat bagian `https://` di semua perangkat.
 
 Catatan:
 
-- `compose.vps.yaml` tidak memakai `LAN_IP`. Server mendengarkan di `127.0.0.1:18443` dan Caddy meneruskan trafik publik ke sana, sehingga port 8444/8443 tidak perlu dibuka ke internet.
-- Variabel `DOMAIN` harus diisi di setiap terminal baru sebelum perintah Compose, termasuk `ps`, `logs` dan `down`.
-- `PUBLIC_ORIGIN` = `https://$DOMAIN`. Server memeriksa `Host` dan `Origin` saat upgrade WebSocket, jadi `https://` harus diakses persis dengan domain itu; jangan lewat IP mentah.
-- Data sertifikat disimpan di volume Docker `tiltracer-vps_caddy-data`. Saat ganti domain, hentikan stack lalu hapus volume `tiltracer-vps_caddy-data` dan `tiltracer-vps_caddy-config` sebelum menjalankan ulang dengan domain baru.
-- Setelah perubahan kode, jalankan lagi `docker compose -f compose.vps.yaml up -d --build --wait`.
-- Hentikan dengan `docker compose -f compose.vps.yaml down`.
+- `compose.vps.yaml` tidak memakai `LAN_IP`. Pada mode Caddy dan tunnel, server mendengarkan di `127.0.0.1:18443` dan proxy meneruskan trafik publik ke sana; pada mode TLS langsung, server mendengarkan di port 443 kontainer. Port 8444/8443 tidak perlu dibuka ke internet.
+- Variabel `DOMAIN` harus diisi di setiap terminal baru sebelum perintah Compose, termasuk `ps`, `logs` dan `down`. Mode `proxy`, `tls` dan tunnel dipilih lewat `--profile`; tanpa `--profile` hanya layanan `game` yang dijalankan.
+- `PUBLIC_ORIGIN` = `https://$DOMAIN` (mode Caddy/tunnel) atau `https://$DOMAIN:443` (mode TLS langsung). Server memeriksa `Host` dan `Origin` saat upgrade WebSocket, jadi `https://` harus diakses persis dengan domain itu; jangan lewat IP mentah.
+- Pada mode Caddy, data sertifikat disimpan di volume Docker `tiltracer-vps_caddy-data`. Saat ganti domain, hentikan stack lalu hapus volume `tiltracer-vps_caddy-data` dan `tiltracer-vps_caddy-config` sebelum menjalankan ulang dengan domain baru.
+- Setelah perubahan kode, jalankan lagi perintah `up -d --build --wait` yang sama dengan profil mode Anda.
+- Hentikan dengan `docker compose -f compose.vps.yaml --profile <mode> down` (untuk mode tunnel tanpa `--profile`).
 
 ## Instalasi
 
@@ -247,15 +287,15 @@ Getaran dan kemampuan menjaga layar tetap aktif bergantung pada perangkat dan iz
 
 | Variabel | PC lokal | LAN HTTPS | Tunnel sementara | VPS |
 | --- | --- | --- | --- | --- |
-| `PUBLIC_ORIGIN` | Tidak diatur, bawaan `http://127.0.0.1:8443` | `https://192.168.1.23:8443` (contoh) | Origin HTTPS publik dari penyedia | `https://$DOMAIN` |
-| `TLS_CERT` | Tidak diatur | Lokasi sertifikat server `lan.pem` | Tidak diatur | Tidak diatur (Caddy) |
-| `TLS_KEY` | Tidak diatur | Lokasi kunci privat `lan-key.pem` | Tidak diatur | Tidak diatur (Caddy) |
+| `PUBLIC_ORIGIN` | Tidak diatur, bawaan `http://127.0.0.1:8443` | `https://192.168.1.23:8443` (contoh) | Origin HTTPS publik dari penyedia | `https://$DOMAIN` atau `https://$DOMAIN:443` |
+| `TLS_CERT` | Tidak diatur | Lokasi sertifikat server `lan.pem` | Tidak diatur | Tidak diatur (Caddy) atau `fullchain.pem` (TLS langsung) |
+| `TLS_KEY` | Tidak diatur | Lokasi kunci privat `lan-key.pem` | Tidak diatur | Tidak diatur (Caddy) atau `privkey.pem` (TLS langsung) |
 | `TUNNEL_PORT` | Tidak diatur | Tidak diatur | Port lokal 1-65535, misalnya `18443` | `18443` |
 | `LAN_IP` | Tidak diatur | Tidak diatur (lihat [Multiplayer LAN](#multiplayer-lan)) | Tidak diatur | Tidak diatur |
 
 Saat `LAN_IP` diatur (dan variabel mode lain tidak diatur), server mode multiplayer HTTP mendengarkan **hanya pada IP tersebut** di port `8444`, bukan `0.0.0.0`.
 
-Gunakan `PUBLIC_ORIGIN` tanpa path, parameter, atau `/` penutup. Dalam mode LAN, server mendengarkan di `0.0.0.0` pada port dari origin (443 jika tidak ditulis). Jangan gunakan `0.0.0.0` sebagai alamat browser. Mode PC dan tunnel hanya mendengarkan di `127.0.0.1`. Tidak ada variabel `PORT` terpisah.
+Gunakan `PUBLIC_ORIGIN` tanpa path, parameter, atau `/` penutup. Dalam mode LAN, server mendengarkan di `0.0.0.0` pada port dari origin (443 jika tidak ditulis). Jangan gunakan `0.0.0.0` sebagai alamat browser. Mode PC dan tunnel hanya mendengarkan di `127.0.0.1`. Jika `TLS_CERT` dan `TLS_KEY` diatur bersama `TUNNEL_PORT`, `PUBLIC_ORIGIN` wajib menyebut portnya, misalnya `https://$DOMAIN:443`, dan server mendengarkan di `0.0.0.0` pada port itu. Tidak ada variabel `PORT` terpisah.
 
 ### Tunnel sementara
 

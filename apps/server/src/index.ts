@@ -19,8 +19,8 @@ const url = new URL(lan ?? PUBLIC_ORIGIN ?? local)
 const tls = TLS_CERT && TLS_KEY ? { cert: readFileSync(TLS_CERT), key: readFileSync(TLS_KEY) } : null
 if (TUNNEL_PORT !== undefined) {
   if (LAN_IP !== undefined || !/^[1-9]\d{0,4}$/.test(TUNNEL_PORT) || Number(TUNNEL_PORT) > 65535 ||
-      TLS_CERT !== undefined || TLS_KEY !== undefined || url.protocol !== 'https:' || PUBLIC_ORIGIN !== url.origin) {
-    throw new TypeError('Tunnel: gunakan TUNNEL_PORT 1-65535 dan PUBLIC_ORIGIN=https://domain tanpa path atau TLS lokal')
+      Boolean(TLS_CERT) !== Boolean(TLS_KEY) || url.protocol !== 'https:' || PUBLIC_ORIGIN !== url.origin) {
+    throw new TypeError('Tunnel: gunakan TUNNEL_PORT 1-65535 dengan PUBLIC_ORIGIN=https://domain tanpa path, opsional TLS_CERT+TLS_KEY')
   }
 } else if (LAN_IP !== undefined) {
   if (lan === null || TLS_CERT !== undefined || TLS_KEY !== undefined || PUBLIC_ORIGIN !== undefined) {
@@ -61,5 +61,6 @@ server.on('upgrade', (req, socket, head) => {
 })
 const port = Number(TUNNEL_PORT ?? (url.port || 443))
 if (CONTAINER_LAN === '1' && !lan) throw new TypeError('Container memerlukan LAN_IP privat milik host Docker')
+if (tls && url.port === '') throw new TypeError('TLS_CERT/TLS_KEY memerlukan port eksplisit pada PUBLIC_ORIGIN, misalnya https://domain:443')
 const bind = tls || CONTAINER_LAN === '1' ? '0.0.0.0' : lan ? LAN_IP : '127.0.0.1'
 server.listen(port, bind, () => console.log(`Game & multiplayer: ${url.origin}/\nSetir solo: ${url.origin}/controller`))
