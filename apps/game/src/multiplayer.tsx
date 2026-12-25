@@ -1,13 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { engine } from './engine.ts'
 import { Entry } from './entry.tsx'
 import { clock, Results } from './hud.tsx'
 import { host, type HostState } from './host.ts'
 import { lanInput } from './lan-input.ts'
 import { lanSession } from './lan-session.ts'
-import type { Room } from './lan-state.ts'
+import type { LiveRace, Room } from './lan-state.ts'
 import { PhonePanel, phoneStatus } from './phone-panel.tsx'
 import { TouchPad } from './touch-pad.tsx'
+
+function Stats({ view, session, phone }: {
+  readonly view: ReturnType<typeof engine>
+  readonly session: RefObject<ReturnType<typeof lanSession> | null>
+  readonly phone: HostState | null
+}) {
+  const [stats, setStats] = useState(() => ({ fps: view.fps(), network: session.current?.metrics() }))
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setStats({ fps: view.fps(), network: session.current?.metrics() })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [view, session])
+  const value = (reading: number | null | undefined) => reading == null ? '-' : Math.round(reading)
+  return <small className="board lan-stats" role="group" aria-label="Statistik balapan">
+    <span>FPS {value(stats.fps || null)}</span>
+    <span>Server {value(stats.network?.ping)} ms</span>
+    {phone?.phase === 'driving' && <span>HP {value(phone.rtt)} ms</span>}
+    <span>Jitter {value(stats.network?.jitter)} ms</span>
+    <span>Snapshot {value(stats.network?.hz)} Hz</span>
+  </small>
+}
 
 export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof engine>; readonly exit: () => void }) {
   const [room, setRoom] = useState<Room | null>(null)
@@ -51,15 +73,36 @@ export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof e
     setError('')
     setBusy(true)
     let driving = false
+    let displayed: LiveRace | undefined
+    let lastDraw = 0
     const next = lanSession(code ? { type: 'join', name, code } : { type: 'create', name }, update => {
-      setRoom(update)
-      setBusy(false)
-      if (update.type !== 'race') return
+      if (!displayed) setBusy(false)
+      if (update.type !== 'race') {
+        setRoom(update)
+        return
+      }
       view.live(update)
       const driver = update.players.find(player => player.id === update.you)
+      const previousDriver = displayed?.players.find(player => player.id === update.you)
+      const now = performance.now()
+      if (!displayed || now - lastDraw >= 100 || update.players.length !== displayed.players.length
+        || driver?.notice !== previousDriver?.notice
+        || update.players.some((player, index) => {
+          const previous = displayed?.players[index]
+          return !previous || player.id !== previous.id || player.finished !== previous.finished
+            || player.lap !== previous.lap || player.count !== previous.count
+        })) {
+        displayed = update
+        lastDraw = now
+        setRoom(update)
+      }
       driving = driver !== undefined && !driver.finished
       if (driving && driver) {
-        input.current ??= lanInput(() => driving, local => next.send(remote.current?.read() ?? local))
+        input.current ??= lanInput(() => driving, local => {
+          const controls = remote.current?.read() ?? local
+          const seq = next.send(controls)
+          if (seq !== undefined) view.predict(controls, seq)
+        })
         const status = driver.count >= 0 ? 'COUNTDOWN' : 'RACING'
         const key = `${status}:${driver.lap}:${driver.count}`
         if (sent.current !== key && remote.current?.raceState(status, driver.lap, driver.time,
@@ -142,8 +185,11 @@ export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof e
 
   return <><div className="hud lan-hud" inert={phoneOpen}>
     <div className="board lap">LAP {own.lap}/3<small><time>{clock(own.time)}</time></small></div>
-    <div className="board speed"><strong>{own.kmh}</strong> km/h
-      <small>NITRO <progress max="1" value={own.nitro} aria-label="Nitro" /></small>
+    <div className="lan-instruments">
+      <div className="board speed"><strong>{own.kmh}</strong> km/h
+        <small>NITRO <progress max="1" value={own.nitro} aria-label="Nitro" /></small>
+      </div>
+      <Stats view={view} session={session} phone={phone} />
     </div>
     <ol className="board lan-roster" aria-label="Posisi pemain">
       {standings.map((player, index) => <li key={player.id}>

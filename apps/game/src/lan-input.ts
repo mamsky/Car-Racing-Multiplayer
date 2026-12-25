@@ -14,6 +14,19 @@ export function lanInput(active: () => boolean, send: (input: Input) => void) {
   let resetPending = false
   const events = new AbortController()
   const options = { signal: events.signal }
+  const period = 1000 / 60
+  let due = performance.now() + period
+  let timer = window.setTimeout(tick, Math.ceil(period))
+
+  function tick() {
+    const now = performance.now()
+    if (now >= due) {
+      due += (Math.floor((now - due) / period) + 1) * period
+      if (active()) transmit()
+    }
+    if (!events.signal.aborted) timer = window.setTimeout(tick, Math.ceil(due - performance.now()))
+  }
+
   const transmit = () => {
     const held = new Set([...keys.values(), ...pointers.values()])
     const on = (control: Control) => Number(held.has(control))
@@ -33,25 +46,27 @@ export function lanInput(active: () => boolean, send: (input: Input) => void) {
     const control = bindings.get(event.code)
     if (!control) return
     event.preventDefault()
-    if (event.repeat) return
+    if (event.repeat || keys.has(event.code)) return
     keys.set(event.code, control)
     if (control === 'reset') resetPending = true
+    transmit()
   }, options)
-  window.addEventListener('keyup', event => keys.delete(event.code), options)
+  window.addEventListener('keyup', event => { if (keys.delete(event.code) && active()) transmit() }, options)
   window.addEventListener('blur', clear, options)
   document.addEventListener('visibilitychange', () => { if (document.hidden) clear() }, options)
-  const timer = window.setInterval(() => { if (active()) transmit() }, 1000 / 30)
   return {
     hold(pointer: number, control: Control) {
-      if (!active()) return
+      if (events.signal.aborted || !active() || pointers.get(pointer) === control) return
       pointers.set(pointer, control)
       if (control === 'reset') resetPending = true
+      transmit()
     },
-    release(pointer: number) { pointers.delete(pointer) },
+    release(pointer: number) { if (pointers.delete(pointer) && active()) transmit() },
     close() {
-      clear()
-      window.clearInterval(timer)
+      if (events.signal.aborted) return
       events.abort()
+      window.clearTimeout(timer)
+      clear()
     },
   }
 }

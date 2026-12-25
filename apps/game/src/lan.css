@@ -12,7 +12,11 @@
 .lan-roster li > span { min-width: 0; overflow-wrap: anywhere }
 .lan-roster li > :last-child:not(span) { flex: none; color: var(--sub) }
 .lan-panel .lan-roster li { padding-block: var(--lan-space); border-bottom: 1px solid color-mix(in srgb, var(--ink) 25%, transparent) }
-.lan-hud .speed { top: 0; bottom: auto }
+.lan-instruments { top: 0; right: 0; display: grid; justify-items: end; gap: var(--lan-space) }
+.lan-instruments .lan-stats {
+  display: grid; justify-items: end; padding: var(--lan-space);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
 .lan-hud .lan-roster {
   top: calc(var(--lan-control) + 4 * var(--lan-space)); left: 0;
   width: min(100%, var(--lan-hud-width)); padding: var(--lan-space); font-size: .875rem;
@@ -37,11 +41,17 @@
 }
 
 @media (max-width: 560px), (max-height: 480px) {
-  .lan-hud .lan-roster { top: calc(var(--lan-control) + 2 * var(--lan-space)); width: min(100%, 16rem) }
+  .lan-hud .lan-roster { top: calc(var(--lan-control) + 2 * var(--lan-space)); width: min(50%, 16rem) }
+  .lan-hud .lan-stats { font-size: .75rem }
+  .lan-exit button, .lan-phone button { padding-inline: var(--lan-space) }
   .lan-hud .count { top: 42%; line-height: 1 }
 }
 
 @media (orientation: landscape) and (max-height: 480px) {
   .lan-hud .lan-roster { width: min(33%, 16rem) }
+  .lan-instruments .lan-stats { grid-template-columns: repeat(2, auto); column-gap: var(--lan-space) }
+  .lan-instruments .lan-stats span:last-child { grid-column: 1 / -1 }
+  .lan-instruments .speed { padding: var(--lan-space) }
+  .lan-instruments .speed small { font-size: .75rem }
   .lan-hud .count { top: 25% }
 }

@@ -1,8 +1,8 @@
 import { randomInt } from 'node:crypto'
 import { WebSocket, type WebSocketServer } from 'ws'
-import { decode, message, parse, type Frame } from '@tiltracer/protocol'
+import { decode, encodeRace, message, newer, parse, type Frame, type RacePlayer } from '@tiltracer/protocol'
 import { race } from '../../game/src/race.ts'
-import { step, vehicle, type Input } from '../../game/src/physics.ts'
+import { step, roomPhysics, type Input } from '../../game/src/physics.ts'
 
 const ids = [1, 2, 3, 4] as const
 const neutral: Readonly<Input> = { steer: 0, throttle: 0, brake: 0, buttons: 0 }
@@ -13,33 +13,50 @@ const maxRooms = 128
 const maxActiveRaces = 16
 
 type PlayerId = (typeof ids)[number]
-type Snapshot = ReturnType<ReturnType<typeof race>['snapshot']>
 type Sim = { readonly run: ReturnType<typeof race>; readonly free: () => void }
 type Player = {
   readonly id: PlayerId
   readonly name: string
   readonly socket: WebSocket
+  readonly binary: boolean
   sim?: Sim
-  result?: Snapshot
+  result?: ReturnType<typeof snapshot>
   input?: { readonly frame: Frame; readonly at: number }
+  ack: number | null
+  resetPending: boolean
+  resetPulse: boolean
 }
 type Room = {
   readonly code: string
   readonly players: Player[]
   started: boolean
+  tick: number
   expiresAt: number
 }
 
-function broadcast(room: Room, reliable = false) {
-  const players = room.players.map(({ id, name, sim, result }) => ({
-    id, name, ...(result ?? sim?.run.snapshot())
-  }))
+function snapshot(run: Sim['run']) {
+  return { state: run.snapshot(), vx: run.pose.vx, vz: run.pose.vz, revision: run.revision }
+}
+
+function broadcast(room: Room, reliable = true, moving = false) {
+  const binaryDue = reliable || moving || room.tick % 2 === 0
+  const jsonDue = reliable || room.tick % 3 === 0
+  if (!room.players.some(player => player.binary ? binaryDue : jsonDue)) return
+  const cars: RacePlayer[] = []
+  const players = room.players.map(({ id, name, sim, result, ack }) => {
+    const car = sim ? snapshot(sim.run) : result
+    if (car && binaryDue) cars.push({ id, ack, vx: car.vx, vz: car.vz, revision: car.revision, ...car.state })
+    return { id, name, ...car?.state }
+  })
   const type = room.started ? 'race' : 'lobby'
-  for (const { id: you, socket } of room.players) {
+  let packet: ArrayBuffer | undefined
+  for (const { id: you, socket, binary } of room.players) {
     if (socket.readyState !== WebSocket.OPEN) continue
     if (socket.bufferedAmount > 65_536) socket.terminate()
-    else if (reliable || !room.started || socket.bufferedAmount === 0) {
-      socket.send(JSON.stringify({ type, code: room.code, you, players }))
+    else if (reliable || socket.bufferedAmount === 0) {
+      if (room.started && binary) {
+        if (binaryDue) socket.send(packet ??= encodeRace({ tick: room.tick, players: cars }))
+      } else if (jsonDue) socket.send(JSON.stringify({ type, code: room.code, you, players }))
     }
   }
 }
@@ -57,13 +74,18 @@ function free(player: Player) {
 
 export function attachRaces(server: WebSocketServer): void {
   const rooms = new Map<string, Room>()
-  const active = new Set<Room>()
+  const active = new Map<Room, ReturnType<typeof roomPhysics>>()
   const alive = new WeakSet<WebSocket>()
 
-  function retire(room: Room) {
+  function release(room: Room) {
+    active.get(room)?.free()
     active.delete(room)
+  }
+
+  function retire(room: Room) {
     rooms.delete(room.code)
     for (const player of room.players) free(player)
+    release(room)
   }
 
   server.on('connection', socket => {
@@ -83,8 +105,8 @@ export function attachRaces(server: WebSocketServer): void {
       room.players.splice(room.players.indexOf(player), 1)
       if (rooms.get(room.code) !== room) return
       if (room.players.length === 0) return retire(room)
-      if (room.players.every(member => member.sim === undefined)) active.delete(room)
-      broadcast(room, true)
+      if (room.players.every(member => member.sim === undefined)) release(room)
+      broadcast(room)
     }
 
     function deny(reason: string) {
@@ -102,13 +124,26 @@ export function attachRaces(server: WebSocketServer): void {
         if (!membership) return deny('Masuk ke ruang balapan terlebih dahulu.')
         const frame = raw instanceof ArrayBuffer ? decode(raw) : null
         if (!frame) return deny('Data kontrol tidak valid.')
-        if (membership.player.sim) membership.player.input = { frame, at: now }
+        const { player } = membership
+        const previous = player.input
+        if (!player.sim || !newer(frame.seq, previous?.frame.seq)) return
+        if (!previous || now - previous.at >= 250) player.resetPending = false
+        if ((frame.buttons & 4) && (!previous || now - previous.at >= 250 || !(previous.frame.buttons & 4))) {
+          player.resetPending = true
+        }
+        player.input = { frame, at: now }
         return
       }
 
       if (!Buffer.isBuffer(raw) || raw.length > 512) return deny('Pesan tidak valid.')
       const data = parse(raw.toString())
       if (!message(data)) return deny('Pesan tidak valid.')
+      if (data.type === 'ping') {
+        if (!membership?.player.binary || !Number.isSafeInteger(data.id) || Object.keys(data).length !== 2) {
+          return deny('Pesan tidak valid.')
+        }
+        return socket.send(JSON.stringify({ type: 'pong', id: data.id }))
+      }
       if (data.type === 'start') {
         const room = membership?.room
         // Join order is preserved even when a vacated player ID is reused.
@@ -118,17 +153,19 @@ export function attachRaces(server: WebSocketServer): void {
           return deny('Balapan memerlukan minimal dua pemain.')
         }
         if (active.size >= maxActiveRaces) return deny('Server sudah mencapai batas balapan aktif.')
+        const physics = roomPhysics()
         for (const player of room.players) {
-          const car = vehicle()
+          const car = physics.vehicle()
           player.sim = { run: race(car, () => {}, (player.id - 2.5) * 4), free: car.free }
         }
         room.started = true
         room.expiresAt = performance.now() + raceMs
-        active.add(room)
-        return broadcast(room, true)
+        active.set(room, physics)
+        return broadcast(room)
       }
 
       if (membership || (data.type !== 'create' && data.type !== 'join')) return deny('Permintaan ruang tidak valid.')
+      if (data.binary !== undefined && typeof data.binary !== 'boolean') return deny('Pesan tidak valid.')
       const name = typeof data.name === 'string' ? data.name.trim() : ''
       if (!name || name.length > 16 || /[\u0000-\u001f\u007f]/u.test(name)) return deny('Nama harus berisi 1–16 karakter yang valid.')
 
@@ -137,7 +174,7 @@ export function attachRaces(server: WebSocketServer): void {
         if (rooms.size >= maxRooms) return deny('Server sudah mencapai batas ruang balapan.')
         let code: string
         do { code = String(randomInt(1_000_000)).padStart(6, '0') } while (rooms.has(code))
-        room = { code, players: [], started: false, expiresAt: now + lobbyMs }
+        room = { code, players: [], started: false, tick: 0, expiresAt: now + lobbyMs }
         rooms.set(code, room)
       } else {
         if (typeof data.code !== 'string' || data.code.length !== 6 || !/^\d{6}$/.test(data.code)) {
@@ -149,7 +186,7 @@ export function attachRaces(server: WebSocketServer): void {
       }
       const id = ids.find(candidate => room.players.every(player => player.id !== candidate))
       if (id === undefined) return deny('Ruang balapan sudah penuh.')
-      const player = { id, name, socket }
+      const player = { id, name, socket, binary: data.binary === true, ack: null, resetPending: false, resetPulse: false }
       room.players.push(player)
       membership = { room, player }
       clearTimeout(idle)
@@ -157,7 +194,7 @@ export function attachRaces(server: WebSocketServer): void {
     })
   })
 
-  let previous = performance.now(), accumulated = 0, tick = 0
+  let previous = performance.now(), accumulated = 0
   const simulation = setInterval(() => {
     const now = performance.now()
     // Bound catch-up work after an event-loop stall; physics always gets fixed steps.
@@ -165,21 +202,38 @@ export function attachRaces(server: WebSocketServer): void {
     previous = now
     while (accumulated >= tickMs) {
       accumulated -= tickMs
-      const publish = ++tick % 3 === 0
-      for (const room of active) {
+      for (const [room, physics] of active) {
+        room.tick++
+        let running = false, moving = false, newResult = false
         for (const player of room.players) {
           if (!player.sim) continue
           const { run } = player.sim
           const input = player.input
-          run.tick(input && now - input.at < 250 && player.socket.readyState === WebSocket.OPEN ? input.frame : neutral)
-          if (run.finished) {
-            player.result = run.snapshot()
-            free(player)
+          const frame = input && now - input.at < 250 && player.socket.readyState === WebSocket.OPEN ? input.frame : null
+          const pulse = !!frame && player.resetPending && !player.resetPulse
+          const controls = frame ?? neutral
+          const buttons = (controls.buttons & ~4) | (pulse ? 4 : 0)
+          if (run.prepare(buttons === controls.buttons ? controls : { ...controls, buttons })) {
+            running = true
+            player.resetPulse = pulse
+            if (pulse || !frame) player.resetPending = false
+            if (frame) player.ack = frame.seq
           }
         }
+        if (running) physics.step()
+        for (const player of room.players) {
+          if (!player.sim) continue
+          const { run } = player.sim
+          run.finish()
+          if (run.finished) {
+            player.result = snapshot(run)
+            newResult = true
+            free(player)
+          } else if (run.pose.speed > 0.01) moving = true
+        }
         const finished = room.players.every(player => player.sim === undefined)
-        if (publish || finished) broadcast(room, finished)
-        if (finished) active.delete(room)
+        broadcast(room, newResult, moving)
+        if (finished) release(room)
       }
     }
   }, tickMs / 2).unref()

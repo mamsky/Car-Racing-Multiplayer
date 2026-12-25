@@ -1,3 +1,5 @@
+export { decodeRace, encodeRace, type RacePlayer } from './race.ts'
+
 export type Role = 'desktop' | 'controller'
 export type Failure = 'FULL' | 'NOT_FOUND' | 'RATE_LIMITED' | 'EXPIRED'
 export type Join = { code: string } | { token: string } | { resumeToken: string }

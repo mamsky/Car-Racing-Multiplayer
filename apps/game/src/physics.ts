@@ -8,11 +8,9 @@ export const step = 1/60
 export const initPhysics = () => R.init()
 const rotation = (yaw:number) => ({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)})
 
-export function vehicle() {
+function createWorld() {
   const world = new R.World({x:0,y:0,z:0})
   world.timestep = step
-  const body = world.createRigidBody(R.RigidBodyDesc.dynamic().lockRotations().setCcdEnabled(true))
-  world.createCollider(R.ColliderDesc.cuboid(1,.54,2.12).setMass(1200).setFriction(.15).setRestitution(.12),body)
   for (const side of [-1,1]) {
     const edge = track.getSpacedPoints(320).map((point,i) => {
       const d = track.getTangentAt(i/320)
@@ -29,16 +27,52 @@ export function vehicle() {
     })
     world.createCollider(R.ColliderDesc.cuboid(.325,1,.325).setTranslation(side*7.6,0,-10))
   }
-  const pose = {x:0,z:0,yaw:0,speed:0,steer:0,nitro:1,boost:false,drift:false}
+  return world
+}
+
+export function roomPhysics() {
+  const world = createWorld()
+  return {vehicle:()=>createVehicle(world,true),step:()=>world.step(),free:()=>world.free()}
+}
+
+export function vehicle() {
+  return createVehicle(createWorld(),false)
+}
+
+function createVehicle(world:R.World,shared:boolean) {
+  const body = world.createRigidBody(R.RigidBodyDesc.dynamic().lockRotations().setCcdEnabled(true))
+  const collider = world.createCollider(R.ColliderDesc.cuboid(1,.54,2.12).setMass(1200).setFriction(.15).setRestitution(.12),body)
+  const pose = {x:0,z:0,yaw:0,vx:0,vz:0,speed:0,steer:0,nitro:1,boost:false,drift:false}
   let charge = 120, depleted = false
-  function reset(at:Pose, fresh = false) {
-    if (fresh) { charge = 120; depleted = false }
-    Object.assign(pose,at,{speed:0,steer:0,boost:false,drift:false,nitro:charge/120})
-    body.setTranslation({x:at.x,y:0,z:at.z},true)
-    body.setRotation(rotation(at.yaw),true)
-    body.setLinvel({x:0,y:0,z:0},true)
+  let velocityBefore = {x:0,z:0}
+  function freeSpawn(at:Pose) {
+    world.propagateModifiedBodyPositionsToColliders()
+    const nearby:R.Collider[] = []
+    world.forEachCollider(other => {
+      const position = other.translation()
+      if (other.handle!==collider.handle && Math.hypot(position.x-at.x,position.z-at.z)<40) nearby.push(other)
+    })
+    const cos = Math.cos(at.yaw), sin = Math.sin(at.yaw), facing = rotation(at.yaw)
+    for (const depth of [0,5,-5,10,-10,15,-15,20,-20]) {
+      for (const offset of [0,-3,3,-6,6]) {
+        const x = at.x+offset*cos-depth*sin, z = at.z-offset*sin-depth*cos
+        if (nearby.every(other => !other.contactShape(collider.shape,{x,y:0,z},facing,.15))) return {x,z,yaw:at.yaw}
+      }
+    }
+    return null
   }
-  function advance(input:Input) {
+  function reset(at:Pose, fresh = false) {
+    const target = shared && !fresh ? freeSpawn(at) : at
+    if (!target) return false
+    if (fresh) { charge = 120; depleted = false }
+    Object.assign(pose,target,{vx:0,vz:0,speed:0,steer:0,boost:false,drift:false,nitro:charge/120})
+    body.setTranslation({x:target.x,y:0,z:target.z},true)
+    body.setRotation(rotation(target.yaw),true)
+    body.setLinvel({x:0,y:0,z:0},true)
+    velocityBefore = {x:0,z:0}
+    return true
+  }
+  function prepare(input:Input) {
     const hand = Boolean(input.buttons & 2)
     const gas = input.brake ? 0 : input.throttle/255
     if (!(input.buttons & 1)) depleted = false
@@ -63,21 +97,41 @@ export function vehicle() {
     const x = (cos*slip-sin*speed)*scale, z = (-sin*slip-cos*speed)*scale
     body.setRotation(rotation(pose.yaw),true)
     body.setLinvel({x,y:0,z},true)
-    world.step()
+    velocityBefore = {x,z}
+  }
+  function finish() {
     const after = body.linvel(), position = body.translation()
     pose.x = position.x
     pose.z = position.z
+    pose.vx = after.x
+    pose.vz = after.z
     pose.speed = Math.hypot(after.x,after.z)
-    // Only wall contacts change horizontal momentum during the solver step.
-    const impulse = body.mass()*Math.hypot(after.x-x,after.z-z)
-    if (impulse>1200) {
+    let impulse = body.mass()*Math.hypot(after.x-velocityBefore.x,after.z-velocityBefore.z)
+    let wallImpulse = impulse
+    if (shared) {
+      wallImpulse = 0
+      world.contactPairsWith(collider,other => {
+        let contact = 0
+        world.contactPair(collider,other,manifold => {
+          for (let index=0; index<manifold.numContacts(); index++) contact += manifold.contactImpulse(index)
+        })
+        if (!other.parent()) wallImpulse += contact
+        impulse = Math.max(impulse,contact)
+      })
+    }
+    if (wallImpulse>1200) {
       const tangent = track.getTangentAt(closest(pose))
       const diff = Math.atan2(-tangent.x,-tangent.z)-pose.yaw
       pose.yaw += Math.atan2(Math.sin(diff),Math.cos(diff))*.32
     }
     return impulse
   }
-  return {pose,advance,reset,free:()=>world.free()}
+  function advance(input:Input) {
+    prepare(input)
+    world.step()
+    return finish()
+  }
+  return {pose,advance,prepare,finish,reset,step:()=>world.step(),free:()=>shared ? world.removeRigidBody(body) : world.free()}
 }
 
 const samples = track.getSpacedPoints(320)

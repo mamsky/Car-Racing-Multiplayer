@@ -21,6 +21,7 @@ Race: graphite timing boards at the top, map and speed in opposite lower corners
 LAN extends the same left overlay with a six-digit monospace room code and aligned roster/results rows. Start uses the throttle treatment and remains visibly disabled until at least two drivers are present. When both create and join are available, the entered code determines the primary action.
 LAN race keeps the lap and time at the top, speed at the upper trailing edge, and a compact live roster under the top boards. On touch devices, directional and pedal groups anchor to opposite bottom corners, with graphite 48px keys, lime gas, and ink on graphite for secondary controls. Each held key inverts its treatment without motion. Leave sits apart from the controls. Keep the center clear for the scene and countdown.
 LAN measurements reuse 8px, 16px, and 24px spacing, 48px control height, 8px corners, and the existing primary, ink, secondary, graphite, inset highlight and salmon error colors. The interface stays graphite under both system themes.
+LAN telemetry sits below speed in the right column, opposite the roster. Use board styling, secondary monospace captions (14px, 12px on compact screens), tabular values and 8px gaps. Stack readings on narrow screens, pair them on short landscape screens. Refresh once per second, show a dash for unavailable readings and show HP only while driving by phone.
 
 ## 6. Motion
 Pressed depth 2px, no idle animation, remove translations for reduced motion.

@@ -11,8 +11,17 @@ test('keeps lobby order and leading zeroes', () => {
 })
 
 test('keeps authoritative finish and poses for each driver', () => {
-  const race = { ...lobby, type: 'race', players: lobby.players.map(player => ({ ...player, ...snapshot, x: player.id })) }
+  const race = { ...lobby, type: 'race', tick: 0,
+    players: lobby.players.map(player => ({ ...player, ...snapshot, ack: null, vx: 0, vz: 0, revision: 0, x: player.id })) }
   assert.deepEqual(readRoom(JSON.stringify(race)), race)
+})
+
+test('fills defaults for legacy race frames and legacy tick', () => {
+  const race = { ...lobby, type: 'race',
+    players: lobby.players.map(player => ({ ...player, ...snapshot, x: player.id })) }
+  const expected = { ...lobby, type: 'race', tick: 7,
+    players: lobby.players.map(player => ({ ...player, ...snapshot, ack: null, vx: 0, vz: 0, revision: 0, x: player.id })) }
+  assert.deepEqual(readRoom(JSON.stringify(race), 7), expected)
 })
 
 test('rejects a race without poses', () => {
@@ -21,4 +30,16 @@ test('rejects a race without poses', () => {
 
 test('rejects a roster without the local driver', () => {
   assert.equal(readRoom(JSON.stringify({ ...lobby, you: 3 })), null)
+})
+
+test('rejects a race with a malformed acknowledgement', () => {
+  const race = { ...lobby, type: 'race',
+    players: lobby.players.map(player => ({ ...player, ...snapshot, ack: 70000, x: player.id })) }
+  assert.equal(readRoom(JSON.stringify(race)), null)
+})
+
+test('rejects a race with a malformed revision', () => {
+  const race = { ...lobby, type: 'race',
+    players: lobby.players.map(player => ({ ...player, ...snapshot, revision: -1, x: player.id })) }
+  assert.equal(readRoom(JSON.stringify(race)), null)
 })

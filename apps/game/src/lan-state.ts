@@ -2,12 +2,17 @@ import type { Display } from './engine.ts'
 
 type DriverId = 1 | 2 | 3 | 4
 type Driver = { readonly id: DriverId; readonly name: string }
-export type LiveDriver = Driver & Readonly<Display>
+export type LiveDriver = Driver & Readonly<Display> & {
+  readonly ack: number | null
+  readonly vx: number
+  readonly vz: number
+  readonly revision: number
+}
 type RoomBase = { readonly code: string; readonly you: DriverId }
-type Lobby = RoomBase & { readonly type: 'lobby'; readonly players: readonly Driver[] }
-export type LiveRace = RoomBase & { readonly type: 'race'; readonly players: readonly LiveDriver[] }
+export type Lobby = RoomBase & { readonly type: 'lobby'; readonly players: readonly Driver[] }
+export type LiveRace = RoomBase & { readonly type: 'race'; readonly tick: number; readonly players: readonly LiveDriver[] }
 export type Room = Lobby | LiveRace
-type Message = Room | { readonly type: 'error'; readonly reason: string }
+type Message = Room | { readonly type: 'error'; readonly reason: string } | { readonly type: 'pong'; readonly id: number }
 
 function id(value: unknown): value is DriverId {
   return value === 1 || value === 2 || value === 3 || value === 4
@@ -25,15 +30,24 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function liveDriver(value: Driver & Record<string, unknown>): value is LiveDriver & Record<string, unknown> {
-  const { lap, laps, time, finished, count, kmh, nitro, steer, x, z, yaw, passed, delta, record, notice } = value
+function uint(value: unknown, max: number): value is number {
+  return finite(value) && Number.isInteger(value) && value >= 0 && value <= max
+}
+
+function liveDriver(value: Driver & Record<string, unknown>): LiveDriver | null {
+  const { id, name, lap, laps, time, finished, count, kmh, nitro, steer, x, z, yaw, passed, delta, record, notice,
+    ack = null, vx = 0, vz = 0, revision = 0 } = value
   return finite(lap) && Array.isArray(laps) && laps.length <= 3 && laps.every(finite) && finite(time)
     && typeof finished === 'boolean' && finite(count) && finite(kmh) && finite(nitro) && finite(steer)
     && finite(x) && finite(z) && finite(yaw) && finite(passed) && (delta === null || finite(delta))
     && typeof record === 'boolean' && typeof notice === 'string'
+    && (ack === null || uint(ack, 65535)) && finite(vx) && finite(vz) && uint(revision, 0xffffffff)
+    ? { id, name, lap, laps, time, finished, count, kmh, nitro, steer, x, z, yaw, passed, delta, record, notice,
+      ack, vx, vz, revision }
+    : null
 }
 
-export function readRoom(text: string): Message | null {
+export function readRoom(text: string, legacyTick = 0): Message | null {
   let value: unknown
   try { value = JSON.parse(text) }
   catch (error) {
@@ -41,13 +55,15 @@ export function readRoom(text: string): Message | null {
     throw error
   }
   if (!object(value)) return null
-  const { type, reason, code, you, players } = value
+  const { type, reason, code, you, players, tick = legacyTick } = value
   if (type === 'error') return typeof reason === 'string' ? { type, reason } : null
+  if (type === 'pong') return uint(value['id'], Number.MAX_SAFE_INTEGER) ? { type, id: value['id'] } : null
   if (typeof code !== 'string' || !/^\d{6}$/.test(code) || !id(you) || !Array.isArray(players)
     || players.length > 4 || !players.every(driver)) return null
   const ids = new Set(players.map(player => player.id))
   if (ids.size !== players.length || !ids.has(you)) return null
   if (type === 'lobby') return { type, code, you, players }
-  if (type === 'race' && players.every(liveDriver)) return { type, code, you, players }
-  return null
+  if (type !== 'race' || !uint(tick, 0xffffffff)) return null
+  const live = players.map(liveDriver)
+  return live.every(player => player !== null) ? { type, code, you, tick, players: live } : null
 }
