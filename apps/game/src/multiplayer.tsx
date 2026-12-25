@@ -145,7 +145,7 @@ export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof e
       <div className="route">Sirkuit Arunika · Multiplayer</div>
       <h2>Ruang balapan</h2>
       <label htmlFor="lan-code">Kode room</label><output id="lan-code">{room.code}</output>
-      <p>Bagikan kode enam digit ke pemain di Wi-Fi yang sama.</p>
+      <p>Bagikan kode enam digit ke pemain lain di room ini.</p>
       <ul className="lan-roster" aria-label="Pemain di room">
         {room.players.map((player, index) => <li key={player.id}>
           <span>{player.name}{player.id === room.you && ' (Anda)'}</span>{index === 0 && <small>Host</small>}

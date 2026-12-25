@@ -14,32 +14,30 @@ Gunakan Node.js 24 dan pnpm 12.30.1. Jika pnpm global berbeda, ganti `pnpm` deng
 
 ## Uji HP fisik
 
-Setelah build, hentikan server lokal sebelum beralih ke LAN. Contoh PowerShell dari `D:\game`; sesuaikan IP dan lokasi sertifikat yang sudah tersedia. Terminal pertama:
+Setelah build, jalankan server di domain publik (lihat [README](../../README.md#vps-domain-publik-https)). Contoh PowerShell dari `D:\game` dengan domain sendiri. Terminal pertama:
 
 ```powershell
-$env:PUBLIC_ORIGIN = 'https://192.168.1.20:8443'
-$env:TLS_CERT = 'D:\certs\tiltracer.pem'
-$env:TLS_KEY = 'D:\certs\tiltracer-key.pem'
+$env:PUBLIC_ORIGIN = 'https://car-racing.contoh.id'
+$env:TUNNEL_PORT = '18443'
 node apps/server/src/index.ts
 ```
 
-Terminal kedua, jika menggunakan CA lokal, tunjuk ke sertifikat publik CA tersebut:
+Terminal kedua untuk host pengujian, memakai origin yang sama:
 
 ```powershell
-$env:PUBLIC_ORIGIN = 'https://192.168.1.20:8443'
-$env:NODE_EXTRA_CA_CERTS = 'D:\certs\rootCA.pem'
+$env:PUBLIC_ORIGIN = 'https://car-racing.contoh.id'
 node apps/server/src/host.ts
 ```
 
-Buka `https://192.168.1.20:8443/controller` di HP (sesuaikan IP). `127.0.0.1` di HP mengarah ke HP sendiri, bukan PC.
+Buka `https://car-racing.contoh.id/controller` di HP.
 
-1. PC dan HP di Wi-Fi yang sama. Gunakan sertifikat dengan IP LAN PC pada Subject Alternative Name, dari CA yang dipercaya HP dan PC. Jangan salin private key ke HP atau melewati peringatan TLS. Izinkan TCP 8443 hanya di jaringan privat. Gunakan origin HTTPS yang sama untuk host dan server.
-2. Di Safari iOS dan Chrome Android, buka `/controller` dari IP PC, lakukan pairing, ketuk **Aktifkan Sensor**. Tolak izin pada satu percobaan: setir sentuh tetap tersedia. Uji lagi dengan izin diberikan. Jika izin diblokir, periksa pengaturan situs.
+1. Gunakan domain yang sertifikat HTTPS-nya valid dan dipercaya HP serta PC. Jangan salin private key ke HP atau melewati peringatan TLS. Gunakan origin HTTPS yang sama untuk host dan server.
+2. Di Safari iOS dan Chrome Android, buka `/controller`, lakukan pairing, ketuk **Aktifkan Sensor**. Tolak izin pada satu percobaan: setir sentuh tetap tersedia. Uji lagi dengan izin diberikan. Jika izin diblokir, periksa pengaturan situs.
 3. Pegang HP hampir rata: netral tidak boleh dikalibrasi. Pegang seperti setir, tekan **Set Netral**. Periksa setir nol saat diam dan dalam deadzone 3 derajat, negatif ke kiri, positif ke kanan, penuh sekitar 45 derajat. Ulangi dengan orientasi landscape sebaliknya. Ubah posisi nyaman, tekan re-center, periksa nol lagi.
 4. Selama 10 menit di halaman aktif periksa layar tetap menyala bila Wake Lock tersedia dan diizinkan. Pindah aplikasi, kembali, periksa bahwa penguncian layar diminta lagi dan pedal tidak tersangkut.
-5. Matikan Wi-Fi HP selama 10 detik. Host harus berhenti menerima input lama. Nyalakan lagi: sesi yang sama harus pulih dalam jendela 60 detik tanpa scan ulang. Catat model HP, versi browser, arah setir, waktu pemulihan, dan hasil tiap skenario.
+5. Putuskan koneksi HP selama 10 detik. Host harus berhenti menerima input lama. Nyalakan lagi: sesi yang sama harus pulih dalam jendela 60 detik tanpa scan ulang. Catat model HP, versi browser, arah setir, waktu pemulihan, dan hasil tiap skenario.
 
-Pengujian sintetis tidak membuktikan arah sensor perangkat nyata, izin OS, ketahanan Wake Lock, atau latensi LAN.
+Pengujian sintetis tidak membuktikan arah sensor perangkat nyata, izin OS, ketahanan Wake Lock, atau latensi jaringan nyata.
 
 ## Bukti lokal
 

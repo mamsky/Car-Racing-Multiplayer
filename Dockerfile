@@ -36,5 +36,5 @@ COPY --from=build /app/apps/game/dist ./apps/game/dist
 COPY --from=build /app/apps/controller/dist ./apps/controller/dist
 
 USER node
-EXPOSE 8444
+EXPOSE 18443
 CMD ["node", "apps/server/src/index.ts"]

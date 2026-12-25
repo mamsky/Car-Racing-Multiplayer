@@ -16,15 +16,15 @@ pnpm start
 4. Ulangi dengan room baru dan tautan QR, tanpa mengetik kode. Pastikan halaman HP tidak lagi memuat token di bilah alamat setelah terbuka. Jangan bagikan tautan atau foto QR aktif.
 5. Coba keyboard tanpa HP: W atau panah atas untuk gas, A/D atau panah kiri/kanan untuk belok, S atau panah bawah untuk rem, R untuk reset dan Esc untuk jeda. Lepaskan semua tombol dan periksa tidak ada input tertahan.
 
-## HP asli melalui Wi-Fi
+## HP asli lewat VPS
 
-Gunakan konfigurasi TLS terminal pertama di [Fase 2](phase2.md#uji-hp-fisik), bukan host terminal kedua. PC dan HP harus mempercayai sertifikat untuk alamat IP LAN PC. Buka `PUBLIC_ORIGIN` di PC, misalnya `https://192.168.1.20:8443/`. QR dari `127.0.0.1` tidak menunjuk ke PC bila dipindai dari HP.
+Jalankan server dengan salah satu mode di [README](../../README.md#vps-domain-publik-https). Buka `PUBLIC_ORIGIN` di PC, misalnya `https://car-racing.contoh.id/`. QR dari `127.0.0.1` tidak menunjuk ke server bila dipindai dari HP.
 
 1. Scan QR dengan kamera HP. Uji juga kode manual di `/controller` memakai room baru. Verifikasi hanya satu HP mendapat kontrol.
 2. Ketuk Aktifkan Sensor, izinkan akses, pegang mendatar seperti setir lalu Set Netral. Tekan Gas dan miringkan HP ke dua arah. Periksa respons kiri, tengah dan kanan; ulangi setelah Re-center.
 3. Ulangi dengan koneksi langsung dan jaringan yang hanya mengizinkan relay WebSocket. Keduanya harus dapat mengendalikan mobil. Matikan Wi-Fi HP selama 10 detik: mobil harus berhenti merespons input lama. Hubungkan kembali dan lanjutkan secara eksplisit.
 
-Catat browser, perangkat, jenis koneksi dan hasil tiap langkah. Uji desktop tidak membuktikan izin OS, pembacaan sensor fisik, pemindaian QR atau latensi Wi-Fi. Fisika balap, putaran dan hasil lomba bukan kriteria Fase 3.
+Catat browser, perangkat, jenis koneksi dan hasil tiap langkah. Uji desktop tidak membuktikan izin OS, pembacaan sensor fisik, pemindaian QR atau latensi jaringan. Fisika balap, putaran dan hasil lomba bukan kriteria Fase 3.
 
 ## Bukti uji lokal
 

@@ -19,7 +19,7 @@ export function Pairing({ url, code, multiplayer }: { readonly url: string; read
       </div>
     </div>
     {location.protocol === 'http:' && <p className="local">Sensor gerak HP perlu HTTPS tepercaya. Di HTTP, gunakan Setir Sentuh.</p>}
-    {location.hostname === '127.0.0.1' && <p className="local">Hanya PC ini. Untuk HP, buka game lewat HTTPS di alamat Wi-Fi PC.</p>}
+    {location.hostname === '127.0.0.1' && <p className="local">Hanya PC ini. Untuk HP, buka game lewat alamat VPS.</p>}
   </>
 }
 

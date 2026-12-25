@@ -62,31 +62,15 @@ console.log('PASS: 242 angles, neutral, saturation, monotonicity, filter reset, 
 '@ | node --input-type=module
 ```
 
-## HP asli: HTTPS lewat Wi-Fi
+## HP asli: HTTPS lewat VPS
 
-1. Sambungkan PC dan HP ke Wi-Fi privat yang sama tanpa isolasi antarklien. Gunakan `ipconfig` untuk melihat IPv4 adaptor Wi-Fi PC. Izinkan TCP 8443 hanya dari jaringan privat setempat. Jangan membuka port router.
-2. Pasang [mkcert](https://github.com/FiloSottile/mkcert) di PC uji. `mkcert -install` menambahkan otoritas sertifikat lokal ke penyimpanan kepercayaan PC. Lakukan hanya di perangkat yang Anda kelola. Jika tidak ingin mengubah kepercayaan sertifikat, gunakan opsi tunnel di bawah.
-3. Dari PowerShell baru di direktori proyek setelah build, jalankan:
-
-```powershell
-$ip = Read-Host 'IPv4 Wi-Fi PC'
-mkcert -install
-New-Item -ItemType Directory -Force certs | Out-Null
-mkcert -cert-file certs/lan.pem -key-file certs/lan-key.pem $ip
-Join-Path (mkcert -CAROOT) 'rootCA.pem'
-$env:PUBLIC_ORIGIN = "https://${ip}:8443"
-$env:TLS_CERT = (Resolve-Path certs/lan.pem).Path
-$env:TLS_KEY = (Resolve-Path certs/lan-key.pem).Path
-node apps/server/src/index.ts
-```
-
-4. Pindahkan **hanya `rootCA.pem`** dari lokasi yang dicetak ke HP milik sendiri melalui saluran tepercaya. Jangan membagikan `rootCA-key.pem`, `lan-key.pem` atau seluruh folder CA. Android: pasang sebagai sertifikat CA pengguna melalui pengaturan keamanan, lalu gunakan Chrome. iPhone: pasang profil unduhan melalui Pengaturan, lalu aktifkan kepercayaan penuh untuk CA tersebut di Umum > Mengenai > Pengaturan Kepercayaan Sertifikat. Gunakan Safari. Hapus CA uji dari HP setelah selesai bila tidak dipakai lagi.
-5. Buka alamat `PC:` yang dicetak server pada PC. Di HP, pindai QR dari **Mulai** atau buka alamat `HP:` dan ketik kode. Kedua browser harus memakai origin HTTPS yang sama tanpa peringatan sertifikat. Jika IP berubah, buat ulang sertifikat untuk IP baru dan mulai ulang server. Jangan abaikan peringatan TLS.
-6. Pilih **Aktifkan Sensor**, izinkan gerak jika diminta, pegang HP mendatar dalam orientasi landscape dengan layar menghadap pemain, bukan telentang di meja. Tekan **Set Netral**, lalu GAS. Jika izin ditolak, ubah izin gerak situs di browser atau pilih **Setir Sentuh**.
+1. Jalankan server di VPS dengan salah satu mode di [README](../../README.md#vps-domain-publik-https). Domain harus sudah mengarah ke VPS dan sertifikat HTTPS valid.
+2. Buka `https://<domain>/` pada PC. Di HP, pindai QR dari **Mulai** atau buka alamat `HP:` dan ketik kode. Kedua browser harus memakai domain yang sama tanpa peringatan sertifikat. Jika domain berubah, jalankan ulang server dengan `PUBLIC_ORIGIN` baru. Jangan abaikan peringatan TLS.
+3. Pilih **Aktifkan Sensor**, izinkan gerak jika diminta, pegang HP mendatar dalam orientasi landscape dengan layar menghadap pemain, bukan telentang di meja. Tekan **Set Netral**, lalu GAS. Jika izin ditolak, ubah izin gerak situs di browser atau pilih **Setir Sentuh**.
 
 ## Alternatif: tunnel HTTPS sementara
 
-Hanya untuk uji singkat jika LAN tidak tersedia. Alamat akan **publik** dan lalu lintas relay melewati penyedia tunnel. Jangan bagikan URL, QR atau kode. Batas percobaan kode per IP bisa berlaku bersama karena server melihat alamat proxy. Jangan gunakan jalur ini untuk menilai latensi Wi-Fi lokal.
+Hanya untuk uji singkat sebelum VPS siap. Alamat akan **publik** dan lalu lintas relay melewati penyedia tunnel. Jangan bagikan URL, QR atau kode. Batas percobaan kode per IP bisa berlaku bersama karena server melihat alamat proxy. Jangan gunakan jalur ini untuk menilai latensi.
 
 1. Pastikan port 18443 kosong. Pasang [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/). Terminal A: `cloudflared tunnel --url http://127.0.0.1:18443`. Biarkan proses aktif dan catat origin HTTPS sementara yang dicetak.
 2. Terminal B, PowerShell baru di `D:\game` setelah build, tanpa `TLS_CERT` atau `TLS_KEY`:
@@ -102,7 +86,7 @@ node apps/server/src/index.ts
 
 ## Checklist penerimaan perangkat fisik
 
-Jalankan tiap kasus pada Android Chrome dan iPhone Safari. Untuk pengukuran, rekam kedua layar dengan jam yang sama. Catat model, OS, browser, LAN/tunnel, WebRTC/relay, waktu terukur, lulus/gagal dan bukti. Tutupi QR, kode dan URL pribadi. Kotak di bawah belum menyatakan hasil perangkat fisik.
+Jalankan tiap kasus pada Android Chrome dan iPhone Safari. Untuk pengukuran, rekam kedua layar dengan jam yang sama. Catat model, OS, browser, VPS/tunnel, WebRTC/relay, waktu terukur, lulus/gagal dan bukti. Tutupi QR, kode dan URL pribadi. Kotak di bawah belum menyatakan hasil perangkat fisik.
 
 - [ ] NET-01/02: klik Mulai. QR dan kode empat digit tampil dalam 2 detik. Scan langsung masuk, kode manual perlu persetujuan. Tolak satu permintaan lalu coba lagi. HP kedua tidak boleh mengambil alih. Pada sesi uji terpisah, percobaan manual keenam dari IP sama dalam satu menit ditolak.
 - [ ] NET-03: jalankan dengan WebRTC tersedia lalu ulangi di jaringan uji yang tidak mendukung UDP. Saat koneksi langsung gagal, Mode Relay tetap menerima gas, rem dan setir.

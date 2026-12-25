@@ -2,7 +2,7 @@ name: tiltracer-vps
 
 services:
   game:
-    image: tiltracer:lan
+    image: tiltracer:vps
     build: .
     environment:
       PUBLIC_ORIGIN: "https://${DOMAIN:?Isi DOMAIN dengan nama domain, misalnya car-racing.contoh.id}${VPS_ORIGIN_SUFFIX:-}"
@@ -63,7 +63,7 @@ services:
 
   tls:
     profiles: [tls]
-    image: tiltracer:lan
+    image: tiltracer:vps
     pull_policy: never
     depends_on:
       game:
