@@ -1,0 +1,353 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tiltracer.dev/schemas/protocol.schema.json",
+  "title": "TiltRacer Protocol Schema (PRD 3.4-3.5 + Game Events)",
+  "description": "Kontrak pesan JSON untuk channel signaling (WebSocket), channel events WebRTC (ordered, reliable), dan model JSON hasil decode frame input biner 12-byte (PRD 3.5). Frame input on-the-wire tetap biner; skema InputFrame di sini memodelkan bentuk decoded-nya. Token adalah 32 karakter hex (128-bit acak, PRD 3.4).",
+  "type": "object",
+  "definitions": {
+    "hexToken128": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "Token acak 128-bit, dirender sebagai 32 karakter hex lowercase. Dipakai untuk pairing token (di fragment QR /c#t=TOKEN agar tidak masuk log HTTP), host token, dan resumeToken."
+    },
+    "roomCode": {
+      "type": "string",
+      "pattern": "^[0-9]{4}$",
+      "description": "Kode 4 digit untuk join manual. Hanya 10.000 kombinasi: wajib rate-limit maks 5 percobaan/menit/IP, kedaluwarsa 10 menit, dan konfirmasi manual di desktop sebelum join diterima."
+    },
+    "protocolVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Versi protokol. Client dengan versi berbeda wajib diminta refresh (edge case 'Client versi lama')."
+    },
+    "peerRole": {
+      "type": "string",
+      "enum": ["desktop", "controller"],
+      "description": "Peran peer dalam room. Desktop = game host (authoritative), controller = HP (input + umpan balik saja)."
+    },
+
+    "signalingMessage": {
+      "description": "Pesan WebSocket signaling antara peer dan server (PRD 3.4). Server tidak menyimpan state game: hanya room, signaling, dan relay.",
+      "oneOf": [
+        { "$ref": "#/definitions/hostCreate" },
+        { "$ref": "#/definitions/roomCreated" },
+        { "$ref": "#/definitions/ctrlJoin" },
+        { "$ref": "#/definitions/joinOk" },
+        { "$ref": "#/definitions/joinError" },
+        { "$ref": "#/definitions/signalMessage" },
+        { "$ref": "#/definitions/relayMessage" },
+        { "$ref": "#/definitions/peerStatus" }
+      ]
+    },
+    "hostCreate": {
+      "type": "object",
+      "description": "Desktop -> server. Dikirim setelah pemain klik Mulai (klik wajib untuk izin audio/fullscreen/wake lock).",
+      "properties": {
+        "type": { "const": "host:create" },
+        "hostToken": { "$ref": "#/definitions/hexToken128" },
+        "version": { "$ref": "#/definitions/protocolVersion" }
+      },
+      "required": ["type", "version"],
+      "additionalProperties": false
+    },
+    "roomCreated": {
+      "type": "object",
+      "description": "Server -> desktop. QR berisi joinUrl dengan token di fragment (#t=...). Room mengunci setelah satu controller pairing; HP kedua dijawab FULL.",
+      "properties": {
+        "type": { "const": "room:created" },
+        "hostToken": { "$ref": "#/definitions/hexToken128" },
+        "code": { "$ref": "#/definitions/roomCode" },
+        "token": { "$ref": "#/definitions/hexToken128" },
+        "joinUrl": { "type": "string", "format": "uri", "description": "https://<domain>/c#t=<token>" },
+        "expiresAt": { "type": "integer", "description": "Unix epoch ms. Room/code kedaluwarsa 10 menit setelah dibuat." }
+      },
+      "required": ["type", "code", "token", "joinUrl", "expiresAt"],
+      "additionalProperties": false
+    },
+    "ctrlJoin": {
+      "type": "object",
+      "description": "HP -> server. Join via token (dari QR) ATAU kode manual; tepat satu wajib ada. Join via kode menunggu konfirmasi manual di desktop.",
+      "properties": {
+        "type": { "const": "ctrl:join" },
+        "version": { "$ref": "#/definitions/protocolVersion" },
+        "token": { "$ref": "#/definitions/hexToken128" },
+        "code": { "$ref": "#/definitions/roomCode" },
+        "resumeToken": { "$ref": "#/definitions/hexToken128", "description": "Opsional: dikirim saat reconnect untuk klaim ulang sesi tanpa scan ulang." }
+      },
+      "required": ["type", "version"],
+      "oneOf": [
+        { "required": ["token"] },
+        { "required": ["code"] },
+        { "required": ["resumeToken"] }
+      ],
+      "additionalProperties": false
+    },
+    "joinOk": {
+      "type": "object",
+      "description": "Server -> HP. resumeToken dipakai untuk reconnect otomatis (backoff 0.5,1,2,4 s selama 60 s) tanpa scan ulang.",
+      "properties": {
+        "type": { "const": "join:ok" },
+        "resumeToken": { "$ref": "#/definitions/hexToken128" }
+      },
+      "required": ["type", "resumeToken"],
+      "additionalProperties": false
+    },
+    "joinError": {
+      "type": "object",
+      "description": "Server -> HP. NOT_FOUND: kode/token salah; FULL: room sudah punya controller; EXPIRED: lewat 10 menit; RATE_LIMITED: lebih dari 5 percobaan kode per menit per IP.",
+      "properties": {
+        "type": { "const": "join:error" },
+        "reason": { "type": "string", "enum": ["NOT_FOUND", "FULL", "EXPIRED", "RATE_LIMITED"] }
+      },
+      "required": ["type", "reason"],
+      "additionalProperties": false
+    },
+    "signalMessage": {
+      "type": "object",
+      "description": "Dua arah via server. Membawa SDP offer/answer atau ICE candidate untuk upgrade WebRTC di latar belakang; jika DataChannel belum terbuka dalam 5 detik, tetap di relay (badge Mode Relay).",
+      "properties": {
+        "type": { "const": "signal" },
+        "to": { "$ref": "#/definitions/peerRole" },
+        "sdp": { "type": "string", "description": "SDP offer/answer (RTCSessionDescription.sdp)." },
+        "sdpType": { "type": "string", "enum": ["offer", "answer"] },
+        "candidate": { "type": ["string", "null"], "description": "ICE candidate; null menandai end-of-candidates." }
+      },
+      "required": ["type", "to"],
+      "anyOf": [{ "required": ["sdp", "sdpType"] }, { "required": ["candidate"] }],
+      "additionalProperties": false
+    },
+    "relayMessage": {
+      "type": "object",
+      "description": "Dua arah via server saat fallback relay (WebRTC diblokir / ICE gagal / isolasi klien router). Payload adalah frame input (base64 dari 12 byte) atau event JSON yang dienkode string.",
+      "properties": {
+        "type": { "const": "relay" },
+        "to": { "$ref": "#/definitions/peerRole" },
+        "payloadEncoding": { "type": "string", "enum": ["base64", "json"] },
+        "payload": { "type": "string", "description": "base64: frame input biner 12 byte. json: event JSON terserialisasi. Ukuran pesan total maks 4 KB." }
+      },
+      "required": ["type", "to", "payloadEncoding", "payload"],
+      "additionalProperties": false
+    },
+    "peerStatus": {
+      "type": "object",
+      "description": "Server -> peer yang tersisa. peer:left memicu auto-pause + upaya reconnect; peer:rejoined memicu countdown resume.",
+      "properties": {
+        "type": { "type": "string", "enum": ["peer:left", "peer:rejoined"] },
+        "role": { "$ref": "#/definitions/peerRole" }
+      },
+      "required": ["type", "role"],
+      "additionalProperties": false
+    },
+
+    "inputFrame": {
+      "type": "object",
+      "description": "Model JSON hasil decode frame input biner 12 byte little-endian 60 Hz (PRD 3.5): offset 0 uint8 type/version; 1 uint8 buttons (bit0 nitro, bit1 handbrake, bit2 reset); 2 uint16 seq (wrap-around, serial arithmetic, latest-wins); 4 uint32 tPhoneMs (performance.now() HP); 8 int16 steer (-32767..32767, mapping -1 kiri .. +1 kanan); 10 uint8 throttle (0..255); 11 uint8 brake (0..255). Setiap paket full-state: paket hilang otomatis terkoreksi paket berikutnya; tanpa jitter buffer. Perubahan pedal dikirim segera, tidak menunggu sampel sensor.",
+      "properties": {
+        "version": { "$ref": "#/definitions/protocolVersion" },
+        "seq": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "tPhoneMs": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "steer": { "type": "integer", "minimum": -32767, "maximum": 32767, "description": "Sudah melewati kalibrasi netral, deadzone (default 3°), sensitivitas (maks default 45°), kurva expo (default 1.4), dan One Euro Filter di HP." },
+        "throttle": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Pedal gas digital di UI; desktop meramp 0->1 dalam 150 ms." },
+        "brake": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Mengalahkan gas jika ditekan bersamaan; mundur jika ditahan saat diam." },
+        "buttons": {
+          "type": "object",
+          "properties": {
+            "nitro": { "type": "boolean", "description": "bit0: aktif selama ditahan dan meter terisi." },
+            "handbrake": { "type": "boolean", "description": "bit1: mengurangi grip roda belakang untuk drift." },
+            "reset": { "type": "boolean", "description": "bit2: kembali ke checkpoint terakhir, cooldown 3 detik." }
+          },
+          "required": ["nitro", "handbrake", "reset"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["version", "seq", "tPhoneMs", "steer", "throttle", "brake", "buttons"],
+      "additionalProperties": false
+    },
+
+    "eventMessage": {
+      "description": "Pesan JSON di channel events WebRTC (ordered, reliable) dan relay JSON. Ukuran pesan maks 4 KB; semua nilai input di-clamp.",
+      "oneOf": [
+        { "$ref": "#/definitions/helloEvent" },
+        { "$ref": "#/definitions/calibratedEvent" },
+        { "$ref": "#/definitions/readyEvent" },
+        { "$ref": "#/definitions/pauseEvent" },
+        { "$ref": "#/definitions/resumeEvent" },
+        { "$ref": "#/definitions/inputModeEvent" },
+        { "$ref": "#/definitions/gameStateEvent" },
+        { "$ref": "#/definitions/hapticEvent" },
+        { "$ref": "#/definitions/configEvent" },
+        { "$ref": "#/definitions/pingEvent" },
+        { "$ref": "#/definitions/pongEvent" },
+        { "$ref": "#/definitions/approvalRequestEvent" },
+        { "$ref": "#/definitions/approvalResponseEvent" }
+      ]
+    },
+    "helloEvent": {
+      "type": "object",
+      "description": "HP -> desktop saat channel terbuka. Kapabilitas perangkat menentukan fallback: tanpa gyro/vibrate -> setir sentuh + flash layar + bunyi benturan (iOS Safari tidak punya Vibration API).",
+      "properties": {
+        "type": { "const": "hello" },
+        "version": { "$ref": "#/definitions/protocolVersion" },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "gyro": { "type": "boolean" },
+            "vibrate": { "type": "boolean" },
+            "wakeLock": { "type": "boolean" },
+            "pointerEvents": { "type": "boolean" }
+          },
+          "required": ["gyro", "vibrate"],
+          "additionalProperties": false
+        },
+        "userAgent": { "type": "string" }
+      },
+      "required": ["type", "version", "capabilities"],
+      "additionalProperties": false
+    },
+    "calibratedEvent": {
+      "type": "object",
+      "description": "HP -> desktop setelah pemain menekan Set Netral pada state CALIBRATING. neutralRoll adalah rawRoll (radian) saat kalibrasi; CTL-02: netral menghasilkan steer 0 di kedua arah landscape.",
+      "properties": {
+        "type": { "const": "calibrated" },
+        "neutralRoll": { "type": "number", "minimum": -3.141592653589793, "maximum": 3.141592653589793 }
+      },
+      "required": ["type", "neutralRoll"],
+      "additionalProperties": false
+    },
+    "readyEvent": {
+      "type": "object",
+      "description": "HP -> desktop pada uji setir: pemain menekan GAS untuk siap, memicu transisi READY -> COUNTDOWN.",
+      "properties": { "type": { "const": "ready" } },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "pauseEvent": {
+      "type": "object",
+      "description": "Dua arah. Dikirim HP saat tombol pause atau visibilitychange (telepon masuk / layar terkunci / pindah app: lepas semua tombol), atau desktop saat tab tersembunyi / watchdog > 1000 ms tanpa paket input.",
+      "properties": {
+        "type": { "const": "pause" },
+        "reason": { "type": "string", "enum": ["manual", "hidden", "watchdog", "peer_left"] }
+      },
+      "required": ["type", "reason"],
+      "additionalProperties": false
+    },
+    "resumeEvent": {
+      "type": "object",
+      "description": "Dua arah. Resume selalu lewat countdown (RACING <- PAUSED -> COUNTDOWN). Tawarkan kalibrasi ulang saat resume karena posisi netral bisa bergeser. GAME-04: timer berhenti saat pause, velocity dipulihkan.",
+      "properties": {
+        "type": { "const": "resume" },
+        "offerRecalibrate": { "type": "boolean" }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "inputModeEvent": {
+      "type": "object",
+      "description": "HP -> desktop. gyro: kemiringan HP sebagai setir. touch: setir sentuh (slider auto-center) jika HP tanpa gyroscope (tidak ada data sensor dalam 1.5 s) atau izin ditolak.",
+      "properties": {
+        "type": { "const": "input_mode" },
+        "mode": { "type": "string", "enum": ["gyro", "touch"] }
+      },
+      "required": ["type", "mode"],
+      "additionalProperties": false
+    },
+    "gameStateEvent": {
+      "type": "object",
+      "description": "Desktop -> HP. Desktop adalah sumber kebenaran state machine: IDLE -> LOBBY -> PAIRED -> CALIBRATING -> READY -> COUNTDOWN -> RACING; RACING <-> PAUSED -> COUNTDOWN (resume); RACING -> FINISHED -> COUNTDOWN (rematch) | LOBBY.",
+      "properties": {
+        "type": { "const": "game_state" },
+        "state": { "type": "string", "enum": ["IDLE", "LOBBY", "PAIRED", "CALIBRATING", "READY", "COUNTDOWN", "RACING", "PAUSED", "FINISHED"] },
+        "countdown": { "type": "integer", "minimum": 0, "maximum": 3, "description": "Nilai countdown 3-2-1 saat state COUNTDOWN; 0 = GO." },
+        "lap": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "raceTimeMs": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["type", "state"],
+      "additionalProperties": false
+    },
+    "hapticEvent": {
+      "type": "object",
+      "description": "Desktop -> HP. Pola navigator.vibrate (ms). Intensitas dari impuls tabrakan, throttle minimal 150 ms antar-getaran. iOS Safari tanpa Vibration API: ganti dengan kilatan layar + bunyi benturan (getaran pelengkap, bukan informasi wajib).",
+      "properties": {
+        "type": { "const": "haptic" },
+        "pattern": {
+          "type": "string",
+          "enum": ["collision_light", "collision_hard", "nitro", "go"],
+          "description": "collision_light=[30]; collision_hard=[80,40,80]; nitro=[20]; go=[150]."
+        },
+        "intensity": { "type": "number", "minimum": 0, "maximum": 1, "description": "Proporsional terhadap impuls tabrakan; dipakai memilih collision_light vs collision_hard." }
+      },
+      "required": ["type", "pattern"],
+      "additionalProperties": false
+    },
+    "configEvent": {
+      "type": "object",
+      "description": "Desktop -> HP. Menyetel parameter kontrol (aksesibilitas: sensitivitas dapat diatur, tukar posisi tombol untuk kidal).",
+      "properties": {
+        "type": { "const": "config" },
+        "maxSteerDeg": { "type": "number", "minimum": 25, "maximum": 60, "description": "Sudut maksimum / sensitivitas. Default 45; makin kecil makin sensitif." },
+        "deadzoneDeg": { "type": "number", "minimum": 0, "maximum": 8, "description": "Default 3." },
+        "expo": { "type": "number", "minimum": 1, "maximum": 2.5, "description": "Kurva respons. Default 1.4; 1.0 = linear." },
+        "leftHanded": { "type": "boolean", "description": "Tukar posisi zona gas dan rem." }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    },
+    "pingEvent": {
+      "type": "object",
+      "description": "Tiap 1 detik untuk indikator RTT dan estimasi offset jam (pengukur KPI latensi sensor->input p95 <= 50 ms).",
+      "properties": {
+        "type": { "const": "ping" },
+        "tSendMs": { "type": "integer", "minimum": 0, "description": "performance.now() pengirim." }
+      },
+      "required": ["type", "tSendMs"],
+      "additionalProperties": false
+    },
+    "pongEvent": {
+      "type": "object",
+      "description": "Balasan ping; tSendMs diecho untuk hitung RTT, tRecvMs/tRespondMs untuk estimasi offset jam.",
+      "properties": {
+        "type": { "const": "pong" },
+        "tSendMs": { "type": "integer", "minimum": 0 },
+        "tRecvMs": { "type": "integer", "minimum": 0 },
+        "tRespondMs": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["type", "tSendMs", "tRecvMs", "tRespondMs"],
+      "additionalProperties": false
+    },
+    "approvalRequestEvent": {
+      "type": "object",
+      "description": "Server -> desktop: permintaan konfirmasi manual wajib saat HP join via KODE 4 digit (mitigasi brute force 10.000 kombinasi, PRD 3.4). Join via token QR tidak memerlukan approval.",
+      "properties": {
+        "type": { "const": "join:approval_request" },
+        "code": { "$ref": "#/definitions/roomCode" },
+        "attemptId": { "$ref": "#/definitions/hexToken128" },
+        "requestedAt": { "type": "integer", "description": "Unix epoch ms." }
+      },
+      "required": ["type", "code", "attemptId", "requestedAt"],
+      "additionalProperties": false
+    },
+    "approvalResponseEvent": {
+      "type": "object",
+      "description": "Desktop -> server: keputusan pemain atas join via kode. Jika ditolak, HP menerima join:error NOT_FOUND; percobaan tetap dihitung rate limit.",
+      "properties": {
+        "type": { "const": "join:approval_response" },
+        "attemptId": { "$ref": "#/definitions/hexToken128" },
+        "approved": { "type": "boolean" }
+      },
+      "required": ["type", "attemptId", "approved"],
+      "additionalProperties": false
+    },
+
+    "analyticsEventName": {
+      "type": "string",
+      "enum": ["lobby_shown", "qr_scanned", "controller_joined", "permission_result", "calibration_done", "race_start", "race_finish", "disconnect", "reconnect", "fallback_used", "transport_type", "perf_sample"],
+      "description": "Nama event telemetri anonim (PRD 5.4); tanpa data pribadi, data mentah sensor tidak disimpan."
+    }
+  },
+
+  "oneOf": [
+    { "$ref": "#/definitions/signalingMessage" },
+    { "$ref": "#/definitions/inputFrame" },
+    { "$ref": "#/definitions/eventMessage" }
+  ]
+}

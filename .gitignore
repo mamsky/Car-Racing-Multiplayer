@@ -6,5 +6,6 @@ dist/
 *.pfx
 certs/
 .omo
-*phase1/
+phase1/*
+!phase1/protocol.schema.json
 .playwright-mcp
