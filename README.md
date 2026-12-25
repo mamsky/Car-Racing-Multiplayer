@@ -74,6 +74,37 @@ Tiap pemain memakai satu tampilan (PC) dan satu HP sebagai setir gyro-nya sendir
 
 Jika HP dijeda atau putus, balapan multiplayer tetap berjalan. Gunakan keyboard atau tombol sentuh di tampilan sendiri. Biarkan halaman HP terbuka, pulihkan Wi-Fi dalam 60 detik sejak server mendeteksi putus, tunggu sambungan kembali, lalu tekan **Lanjutkan** di HP. Jika sesi hilang, pilih **Hubungkan HP** dan **Pakai keyboard saja** untuk memutus sesi lama, lalu ulangi pemasangan dari langkah 2. Jika sesi kedaluwarsa, pilih **Coba lagi**.
 
+## VPS (domain publik, HTTPS)
+
+Untuk mengakses game dan multiplayer lewat domain publik, jalankan server di VPS Linux yang punya Docker. Konfigurasi ini memakai Caddy sebagai reverse proxy yang mengurus sertifikat Let's Encrypt secara otomatis, jadi HP tidak perlu memasang CA lokal seperti di LAN.
+
+Prasyarat: Docker + Docker Compose di VPS, port 80 dan 443 terbuka, dan DNS domain sudah mengarah ke IP VPS sebelum menjalankan Compose. Sertifikat dibuat lebih dulu oleh Caddy; jika DNS belum mengarah, penerbitan ulang mungkin ditolak sementara oleh Let's Encrypt.
+
+1. Salin proyek ke VPS (misalnya lewat `git clone` dari repositori Anda). Di folder proyek:
+
+```bash
+export DOMAIN=car-racing.contoh.id
+docker compose -f compose.vps.yaml up -d --build --wait
+```
+
+`--wait` menunggu healthcheck. Lalu periksa:
+
+```bash
+docker compose -f compose.vps.yaml ps
+docker compose -f compose.vps.yaml logs proxy
+```
+
+2. Buka `https://car-racing.contoh.id/` di PC dan HP. Semua peserta memakai domain yang sama; room berada di proses server yang sama. Untuk sensor gerak, buka alamat bagian `https://` di semua perangkat.
+
+Catatan:
+
+- `compose.vps.yaml` tidak memakai `LAN_IP`. Server mendengarkan di `127.0.0.1:18443` dan Caddy meneruskan trafik publik ke sana, sehingga port 8444/8443 tidak perlu dibuka ke internet.
+- Variabel `DOMAIN` harus diisi di setiap terminal baru sebelum perintah Compose, termasuk `ps`, `logs` dan `down`.
+- `PUBLIC_ORIGIN` = `https://$DOMAIN`. Server memeriksa `Host` dan `Origin` saat upgrade WebSocket, jadi `https://` harus diakses persis dengan domain itu; jangan lewat IP mentah.
+- Data sertifikat disimpan di volume Docker `tiltracer-vps_caddy-data`. Saat ganti domain, hentikan stack lalu hapus volume `tiltracer-vps_caddy-data` dan `tiltracer-vps_caddy-config` sebelum menjalankan ulang dengan domain baru.
+- Setelah perubahan kode, jalankan lagi `docker compose -f compose.vps.yaml up -d --build --wait`.
+- Hentikan dengan `docker compose -f compose.vps.yaml down`.
+
 ## Instalasi
 
 - PC: [Node.js 24.x](https://nodejs.org/en/download) dengan npm dan npx, serta browser dengan WebGL 2 dan WebAssembly. Contoh di bawah menggunakan PowerShell di Windows.
@@ -214,13 +245,13 @@ Getaran dan kemampuan menjaga layar tetap aktif bergantung pada perangkat dan iz
 
 [Server](apps/server/src/index.ts) membaca variabel proses saat mulai. Perintah di atas tidak memuat `.env` secara otomatis. Gunakan `$env:` di terminal yang menjalankan server. Untuk berganti mode, hentikan server lalu buka PowerShell baru tanpa variabel mode sebelumnya.
 
-| Variabel | PC lokal | LAN HTTPS | Tunnel sementara |
-| --- | --- | --- | --- |
-| `PUBLIC_ORIGIN` | Tidak diatur, bawaan `http://127.0.0.1:8443` | `https://192.168.1.23:8443` (contoh) | Origin HTTPS publik dari penyedia |
-| `TLS_CERT` | Tidak diatur | Lokasi sertifikat server `lan.pem` | Tidak diatur |
-| `TLS_KEY` | Tidak diatur | Lokasi kunci privat `lan-key.pem` | Tidak diatur |
-| `TUNNEL_PORT` | Tidak diatur | Tidak diatur | Port lokal 1-65535, misalnya `18443` |
-| `LAN_IP` | Tidak diatur | Tidak diatur (lihat [Multiplayer LAN](#multiplayer-lan)) | Tidak diatur |
+| Variabel | PC lokal | LAN HTTPS | Tunnel sementara | VPS |
+| --- | --- | --- | --- | --- |
+| `PUBLIC_ORIGIN` | Tidak diatur, bawaan `http://127.0.0.1:8443` | `https://192.168.1.23:8443` (contoh) | Origin HTTPS publik dari penyedia | `https://$DOMAIN` |
+| `TLS_CERT` | Tidak diatur | Lokasi sertifikat server `lan.pem` | Tidak diatur | Tidak diatur (Caddy) |
+| `TLS_KEY` | Tidak diatur | Lokasi kunci privat `lan-key.pem` | Tidak diatur | Tidak diatur (Caddy) |
+| `TUNNEL_PORT` | Tidak diatur | Tidak diatur | Port lokal 1-65535, misalnya `18443` | `18443` |
+| `LAN_IP` | Tidak diatur | Tidak diatur (lihat [Multiplayer LAN](#multiplayer-lan)) | Tidak diatur | Tidak diatur |
 
 Saat `LAN_IP` diatur (dan variabel mode lain tidak diatur), server mode multiplayer HTTP mendengarkan **hanya pada IP tersebut** di port `8444`, bukan `0.0.0.0`.
 
