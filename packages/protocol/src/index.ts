@@ -7,6 +7,14 @@ export type Signal = { type: 'signal'; to: Role } & (
   { sdp: string; sdpType: 'offer' | 'answer' } | { candidate: string | null }
 )
 export type Relay = { type: 'relay'; to: Role; payloadEncoding: 'base64' | 'json'; payload: string }
+export type PoseEvent = {
+  readonly type: 'pose'
+  readonly seq: number
+  readonly x: number
+  readonly z: number
+  readonly yaw: number
+  readonly speed: number
+}
 export type Request =
   | { type: 'host:create'; version: 1; hostToken?: string }
   | ({ type: 'ctrl:join'; version: 1 } & Join)

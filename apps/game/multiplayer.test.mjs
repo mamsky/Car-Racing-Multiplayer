@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readRoom } from './src/lan-state.ts'
+import { inviteLink, readInviteCode, readRoom } from './src/lan-state.ts'
 
 const lobby = { type: 'lobby', code: '012345', you: 2, players: [{ id: 1, name: 'Ayu' }, { id: 2, name: 'Bima' }] }
 const snapshot = { lap: 3, laps: [30, 32, 34], time: 96, finished: true, count: -1,
@@ -8,6 +8,21 @@ const snapshot = { lap: 3, laps: [30, 32, 34], time: 96, finished: true, count: 
 
 test('keeps lobby order and leading zeroes', () => {
   assert.deepEqual(readRoom(JSON.stringify(lobby)), lobby)
+})
+
+test('keeps the invite code as six digits including the leading zero', () => {
+  assert.equal(readInviteCode('?join=012345'), '012345')
+})
+
+test('ignores missing, ambiguous, or malformed invite codes', () => {
+  for (const search of ['', '?join=', '?join=12345', '?join=0123456', '?join=01234a',
+    '?join=012345%0A', '?join=+012345', '?join=０１２３４５', '?join=012345&join=123456']) {
+    assert.equal(readInviteCode(search), null, search)
+  }
+})
+
+test('builds an invite at the game origin with the exact room code', () => {
+  assert.equal(inviteLink('https://race.example:8443', lobby.code), 'https://race.example:8443/?join=012345')
 })
 
 test('keeps authoritative finish and poses for each driver', () => {

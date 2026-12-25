@@ -46,16 +46,38 @@
     <div id="status" role="status"></div>
   </main>
   <section id="pad" hidden aria-label="Pengendali balap">
+    <canvas id="windshield" aria-hidden="true" hidden></canvas>
     <div class="tools">
       <div class="link"><span id="rtt">-- ms</span><small id="transport">Mode Relay</small></div>
       <button id="center">Re-center</button>
       <button id="reset" data-key="reset">Reset</button>
-      <button id="pause" aria-label="Jeda"><svg width="16" height="18" viewBox="0 0 16 18" stroke="currentColor" stroke-width="5" aria-hidden="true"><path d="M4 0v18M12 0v18"/></svg></button>
+      <button id="fullscreen" aria-label="Layar penuh" title="Layar penuh"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+      <button id="pause" aria-label="Jeda" title="Jeda"><svg width="16" height="18" viewBox="0 0 16 18" stroke="currentColor" stroke-width="5" aria-hidden="true"><path d="M4 0v18M12 0v18"/></svg></button>
     </div>
+    <div class="instruments">
+      <div><strong id="speed" aria-label="Kecepatan">--</strong> <small>km/h</small></div>
+      <small><span id="rpm">--</span> RPM est.</small>
+      <div class="tach" aria-hidden="true"><div id="tach-fill"></div></div>
+    </div>
+    <div class="signal"><span id="telemetry" role="status">Menunggu posisi mobil dari PC</span><span id="race"></span></div>
     <div class="pedals" id="left"><button data-key="handbrake">Handbrake</button><button class="pedal" data-key="brake">Rem</button></div>
     <div class="wheel">
+      <div id="wheel-grip">
+        <svg id="wheel-rim" viewBox="0 0 240 240" aria-hidden="true">
+          <defs>
+            <linearGradient id="rubber" x2="0" y2="1"><stop stop-color="#555e61"/><stop offset=".23" stop-color="#232b30"/><stop offset=".8" stop-color="#101416"/><stop offset="1" stop-color="#343d40"/></linearGradient>
+            <linearGradient id="alloy" x2="0" y2="1"><stop stop-color="#555e61"/><stop offset="1" stop-color="#101416"/></linearGradient>
+          </defs>
+          <path fill="url(#alloy)" stroke="#101416" stroke-width="3" d="M24 103 94 109H146L216 103V135L150 145 136 212H104L90 145 24 135Z"/>
+          <circle cx="120" cy="120" r="96" fill="none" stroke="#101416" stroke-width="28"/>
+          <circle cx="120" cy="120" r="96" fill="none" stroke="url(#rubber)" stroke-width="22"/>
+          <circle cx="120" cy="120" r="102" fill="none" stroke="#f6faf9" stroke-opacity=".23" stroke-width="2" stroke-dasharray="2 4"/>
+          <path d="M120 17v14" stroke="#c0ff52" stroke-width="8"/>
+          <path fill="#101416" stroke="#555e61" stroke-width="2" d="M93 106 103 97H137L147 106V134L137 144H103L93 134Z"/>
+          <path fill="#c0ff52" d="m114 114-5 12h4l5-12zm7 0-5 12h4l5-12zm7 0-5 12h4l5-12z"/>
+        </svg>
+      </div>
       <strong id="mode"></strong>
-      <output id="race"></output>
       <input id="steer" type="range" min="-100" max="100" value="0" aria-label="Setir">
       <span id="hint" role="status"></span>
       <small id="power"></small>

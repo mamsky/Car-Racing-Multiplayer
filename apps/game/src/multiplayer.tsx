@@ -5,7 +5,7 @@ import { clock, Results } from './hud.tsx'
 import { host, type HostState } from './host.ts'
 import { lanInput } from './lan-input.ts'
 import { lanSession } from './lan-session.ts'
-import type { LiveRace, Room } from './lan-state.ts'
+import { inviteLink, type LiveRace, type Room } from './lan-state.ts'
 import { PhonePanel, phoneStatus } from './phone-panel.tsx'
 import { TouchPad } from './touch-pad.tsx'
 
@@ -31,7 +31,27 @@ function Stats({ view, session, phone }: {
   </small>
 }
 
-export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof engine>; readonly exit: () => void }) {
+function LobbyInvite({ code }: { readonly code: string }) {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle')
+  const link = inviteLink(window.location.origin, code)
+  return <div className="entry">
+    <button type="button" onClick={() => {
+      const copy = navigator.clipboard?.writeText(link)
+      if (!copy) setStatus('manual')
+      else void copy.then(() => setStatus('copied'), () => setStatus('manual'))
+    }}>Salin Link</button>
+    <p className="local" role="status">{status === 'copied' ? 'Link undangan disalin.'
+      : status === 'manual' ? 'Tidak bisa menyalin otomatis. Salin link di bawah ini.' : ''}</p>
+    {status === 'manual' && <input className="entry-input" aria-label="Link undangan" value={link}
+      readOnly onFocus={event => event.currentTarget.select()} />}
+  </div>
+}
+
+export function Multiplayer({ view, exit, inviteCode }: {
+  readonly view: ReturnType<typeof engine>
+  readonly exit: () => void
+  readonly inviteCode: string | null
+}) {
   const [room, setRoom] = useState<Room | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -98,6 +118,7 @@ export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof e
       }
       driving = driver !== undefined && !driver.finished
       if (driving && driver) {
+        remote.current?.pose(driver)
         input.current ??= lanInput(() => driving, local => {
           const controls = remote.current?.read() ?? local
           const seq = next.send(controls)
@@ -127,7 +148,7 @@ export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof e
     session.current = next
   }
 
-  if (!room) return <Entry connect={connect} exit={exit} error={error} busy={busy} />
+  if (!room) return <Entry connect={connect} exit={exit} error={error} busy={busy} inviteCode={inviteCode} />
   function dismissPhonePanel() {
     setPhoneOpen(false)
     phoneButton.current?.focus()
@@ -145,7 +166,8 @@ export function Multiplayer({ view, exit }: { readonly view: ReturnType<typeof e
       <div className="route">Sirkuit Arunika · Multiplayer</div>
       <h2>Ruang balapan</h2>
       <label htmlFor="lan-code">Kode room</label><output id="lan-code">{room.code}</output>
-      <p>Bagikan kode enam digit ke pemain lain di room ini.</p>
+      <p>Bagikan link undangan atau kode enam digit ke pemain lain di room ini.</p>
+      {hosting && <LobbyInvite key={room.code} code={room.code} />}
       <ul className="lan-roster" aria-label="Pemain di room">
         {room.players.map((player, index) => <li key={player.id}>
           <span>{player.name}{player.id === room.you && ' (Anda)'}</span>{index === 0 && <small>Host</small>}

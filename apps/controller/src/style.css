@@ -36,32 +36,60 @@ button:disabled { opacity: .5; cursor: default }
 #pad {
   --h: 100dvh; --w: 100dvw;
   position: fixed; inset: 0; width: var(--w); height: var(--h);
-  display: grid; gap: 8px; grid-template: 'tools tools tools' 48px 'left wheel right' 1fr / 30% 1fr 30%;
-  padding: 8px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  display: grid; isolation: isolate; overflow: hidden; gap: 8px;
+  grid-template: 'tools tools tools' 48px 'left wheel right' minmax(0,1fr) / 25% minmax(0,1fr) 25%;
+  padding: max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  background: var(--road);
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none;
+}
+#windshield, #pad::before {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+}
+#windshield { z-index: -2 }
+#pad::before {
+  content: ''; z-index: -1;
+  background: linear-gradient(180deg,#101416a8,transparent 28%,transparent 54%,#101416ed),
+    radial-gradient(ellipse at 50% 40%,transparent 42%,#101416a8 100%);
 }
 #pad.swap { grid-template-areas: 'tools tools tools' 'right wheel left' }
 #pad button { touch-action: none; text-transform: uppercase; font-size: clamp(12px, 2.2vmax, 16px) }
-.tools { grid-area: tools; display: grid; grid-template-columns: 1fr minmax(100px,24%) minmax(64px,16%) 1fr; gap: 8px }
-#pause { justify-self: end; width: 56px }
-.link { align-self: center; color: var(--gas); font: bold 16px monospace }
+.tools { grid-area: tools; display: grid; grid-template-columns: minmax(0,1fr) auto auto auto auto; gap: 8px }
+.tools button { min-width: 48px; width: auto; padding-inline: 12px }
+.link { align-self: center; justify-self: start; color: var(--gas); font: bold 16px monospace; background: var(--road); padding: 4px 8px; border-radius: 8px }
 small { display: block; font: 12px/1.3 monospace; color: var(--muted) }
-.pedals { display: grid; gap: 8px; grid-template-rows: max(48px, 21%) minmax(calc(var(--h) / 2),1fr) }
+.instruments {
+  position: absolute; inset-block-start: max(64px,calc(env(safe-area-inset-top) + 56px)); inset-inline-start: 50%;
+  transform: translateX(-50%); z-index: 1; pointer-events: none; text-align: center;
+  background: linear-gradient(160deg,var(--panel),var(--road)); padding: 8px 16px;
+  border-radius: 12px; box-shadow: inset 0 1px #ffffff35,0 4px 16px #0005;
+  min-width: 128px; font-variant-numeric: tabular-nums;
+}
+#speed { font: 900 clamp(28px, calc(var(--h) * .115),48px)/.95 monospace; letter-spacing: -.07em }
+.instruments div small { display: inline }
+.tach { height: 8px; margin-top: 4px; overflow: hidden; background: #ffffff20; border-radius: 4px }
+#tach-fill { height: 100%; background: linear-gradient(90deg,var(--gas) 58%,var(--brake)); transform: scaleX(0); transform-origin: left }
+.signal { position: absolute; top: 49%; inset-inline: 26%; text-align: center; pointer-events: none; z-index: 1 }
+.signal span:not(:empty) { display: inline-block; background: var(--road); border-radius: 8px; padding: 4px 8px; font: bold 12px monospace }
+.signal #race { color: var(--gas) }
+.pedals { align-self: end; display: grid; gap: 8px; grid-template-rows: 48px minmax(48px,calc(var(--h) * .5 - 40px)) }
 #left { grid-area: left }
 #right { grid-area: right }
 #pad .pedal {
   font: italic 900 clamp(28px,10vmin,48px) sans-serif; color: var(--road);
-  background-image: repeating-linear-gradient(115deg,#0002 0 8px,transparent 8px 16px);
-  background-size: 100% 12px; background-repeat: no-repeat; background-position: center bottom;
+  background-image: repeating-linear-gradient(115deg,#0002 0 8px,transparent 8px 16px),linear-gradient(#ffffff4a,transparent 56%,#10141650);
+  background-size: 100% 16px,100% 100%; background-repeat: no-repeat; background-position: center bottom,center;
 }
 [data-key=brake] { background-color: var(--brake) }
-.wheel { grid-area: wheel; align-self: center; text-align: center; min-width: 0 }
-#steer { width: 100%; margin: 8px 0; height: 48px; accent-color: var(--gas); touch-action: none }
-#steer:disabled { opacity: 1; filter: none }
-#hint { display: block; font-size: 14px; min-height: 40px }
-#race { display: block; min-height: 24px; font: bold 18px/24px monospace; color: var(--gas) }
-#pad.impact { box-shadow: inset 0 0 48px 8px var(--brake) }
-@media (prefers-reduced-motion: reduce) { #pad.impact { box-shadow: none } #pad.impact #race { color: var(--brake) } }
+.wheel { grid-area: wheel; align-self: end; text-align: center; min-width: 0; text-shadow: 0 1px 4px #000 }
+#wheel-grip { width: min(100%,calc(var(--h) * .49),280px); margin-inline: auto; aspect-ratio: 1; touch-action: none }
+.touch #wheel-grip { cursor: grab }
+.touch #wheel-grip:active { cursor: grabbing }
+#wheel-rim { display: block; width: 100%; pointer-events: none; filter: drop-shadow(0 8px 12px #000a); transition: transform 80ms ease-out }
+#steer { display: block; width: min(100%,184px); margin: 0 auto; height: 44px; accent-color: var(--gas); touch-action: none }
+#steer:disabled { display: none }
+#hint { display: block; font-size: 14px }
+#pad.impact::before { box-shadow: inset 0 0 48px 8px var(--brake) }
+@media (prefers-reduced-motion: reduce) { #pad.impact::before { box-shadow: none } #pad.impact #race { color: var(--brake) } }
 @media (orientation: portrait) {
   #pad { --h: 100dvw; --w: 100dvh; transform-origin: top left; transform: translateX(100dvw) rotate(90deg); padding: 8px max(12px,env(safe-area-inset-bottom)) 8px max(12px,env(safe-area-inset-top)) }
 }
@@ -73,4 +101,4 @@ small { display: block; font: 12px/1.3 monospace; color: var(--muted) }
   #setup button { min-height: 48px; margin-top: 8px }
   #status { margin-top: 8px }
 }
-@media (prefers-reduced-motion: reduce) { button { transition: none } }
+@media (prefers-reduced-motion: reduce) { button, #wheel-rim { transition: none } }

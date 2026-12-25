@@ -5,11 +5,12 @@ export interface EntryProps {
   exit: () => void
   error: string
   busy: boolean
+  readonly inviteCode: string | null
 }
 
-export function Entry({ connect, exit, error, busy }: EntryProps) {
+export function Entry({ connect, exit, error, busy, inviteCode }: EntryProps) {
   const [name, setName] = useState('')
-  const [code, setCode] = useState('')
+  const [code, setCode] = useState(inviteCode ?? '')
   const nameOk = name.trim().length >= 1 && name.length <= 16
   const joinOk = /^\d{6}$/.test(code)
 

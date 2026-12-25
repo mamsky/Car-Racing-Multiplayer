@@ -11,17 +11,17 @@ const valid = ajv.compile<Request>({ oneOf: ['hostCreate','ctrlJoin','approvalRe
 const event = ajv.compile(ref('eventMessage'))
 const token = () => randomBytes(16).toString('hex')
 const events = {
-  desktop: new Set(['config','game_state','haptic','pause','resume','ping','pong']),
+  desktop: new Set(['config','game_state','pose','haptic','pause','resume','ping','pong']),
   controller: new Set(['hello','calibrated','input_mode','ready','pause','resume','ping','pong'])
 }
 
-function allowed(role: Role, data: Relay) {
+function relayKind(role: Role, data: Relay) {
   if (data.payloadEncoding === 'base64') {
     return role === 'controller' && /^[A-Za-z0-9+/]{16}$/.test(data.payload) &&
-      decode(Uint8Array.from(Buffer.from(data.payload, 'base64')).buffer) !== null
+      decode(Uint8Array.from(Buffer.from(data.payload, 'base64')).buffer) !== null ? 'input' : undefined
   }
   const value = parse(data.payload)
-  return message(value) && events[role].has(value.type) && event(value)
+  if (message(value) && events[role].has(value.type) && event(value)) return value.type === 'pose' ? 'pose' : 'event'
 }
 
 interface Room {
@@ -31,10 +31,10 @@ interface Room {
   pending?: { socket: WebSocket; id: string; until: number }
 }
 
-function send(socket: WebSocket | undefined, data: Response) {
+function send(socket: WebSocket | undefined, data: Response, latest = false) {
   if (socket?.readyState !== WebSocket.OPEN) return
   if (socket.bufferedAmount > 65536) return socket.terminate()
-  if (socket.bufferedAmount && data.type === 'relay' && data.payloadEncoding === 'base64') return
+  if (latest && socket.bufferedAmount) return
   socket.send(JSON.stringify(data))
 }
 
@@ -129,8 +129,10 @@ export function attachRooms(server: WebSocketServer, origin: string) {
       case 'signal':
       case 'relay': {
         if (!current || current[role] !== socket || data.to === role) return socket.close(1008)
-        if (data.type === 'relay' && !allowed(role, data)) return socket.close(1008)
-        send(current[data.to], data)
+        if (data.type === 'signal') return send(current[data.to], data)
+        const kind = relayKind(role, data)
+        if (!kind) return socket.close(1008)
+        send(current[data.to], data, kind !== 'event')
       }
     }
   }

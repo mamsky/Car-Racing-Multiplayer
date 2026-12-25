@@ -6,6 +6,7 @@ import { engine } from './engine.ts'
 import { initPhysics } from './physics.ts'
 import { Hud, Results, clock } from './hud.tsx'
 import { Multiplayer } from './multiplayer.tsx'
+import { readInviteCode } from './lan-state.ts'
 
 const root = document.getElementById('root')
 const canvas = document.querySelector<HTMLCanvasElement>('#track')
@@ -30,7 +31,8 @@ function App({view}: {view: ReturnType<typeof engine>}) {
   const [room, setRoom] = useState<HostState | null>(null)
   const [mode, setMode] = useState(screen)
   const [race, setRace] = useState(view.snapshot)
-  const [multiplayer, setMultiplayer] = useState(false)
+  const [inviteCode, setInviteCode] = useState(() => readInviteCode(window.location.search))
+  const [multiplayer, setMultiplayer] = useState(inviteCode !== null)
   const sent = useRef('')
   function select(next: typeof screen) {
     keys.clear()
@@ -86,12 +88,13 @@ function App({view}: {view: ReturnType<typeof engine>}) {
       setRace(data)
       const status = data.finished ? 'FINISHED' : data.count >= 0 ? 'COUNTDOWN' : 'RACING'
       const key = `${status}:${data.lap}:${data.count}`
+      remote?.pose(data)
       if (sent.current === key) return
       sent.current = key
       remote?.raceState(status,data.lap,data.time,data.count >= 0 ? data.count : undefined)
       if (keyboard && data.finished) select('finished')
     })
-    if (sessionStorage.getItem(storageKey)) lobby()
+    if (inviteCode === null && sessionStorage.getItem(storageKey)) lobby()
     const blur = () => keys.clear()
     const hidden = () => { if (document.hidden && screen === 'driving') pause() }
     const keyup = (e: KeyboardEvent) => keys.delete(e.code)
@@ -117,7 +120,10 @@ function App({view}: {view: ReturnType<typeof engine>}) {
       remote?.close()
     }
   }, [])
-  if (multiplayer) return <Multiplayer view={view} exit={() => setMultiplayer(false)} />
+  if (multiplayer) return <Multiplayer view={view} inviteCode={inviteCode} exit={() => {
+    setInviteCode(null)
+    setMultiplayer(false)
+  }} />
   if (mode === 'driving') return <Hud data={race} room={room} pause={pause} />
   if (mode === 'finished') return <div className="overlay"><section>
     <Results data={race} />

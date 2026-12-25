@@ -1,5 +1,5 @@
 import { maxBytes, resumeMs } from '@tiltracer/config'
-import { decode, message, newer, parse, type Frame, type Request } from '@tiltracer/protocol'
+import { decode, message, newer, parse, type Frame, type PoseEvent, type Request } from '@tiltracer/protocol'
 
 export type HostState = {
   phase: 'waiting' | 'approval' | 'connected' | 'driving' | 'paused' | 'offline' | 'expired' | 'finished'
@@ -15,6 +15,7 @@ export function host(change: (state: HostState) => void, { multiplayer = false }
   let approval = '', paired = false, closed = false, retryUntil = 0
   let pendingTimer = 0, retry = 0, upgrade = 0, lastInput = 0
   let frame: Frame | null = null, lastSeq: number | undefined, pingAt = -1
+  let poseSeq = 0, nextPoseAt = -Infinity
 
   function update(next: Partial<HostState>) {
     state = { ...state, ...next }
@@ -30,9 +31,15 @@ export function host(change: (state: HostState) => void, { multiplayer = false }
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data))
   }
   function event(data: object, direct = state.transport === 'WebRTC') {
+    const latest = 'type' in data && data.type === 'pose'
+    if (direct && events?.readyState === 'open') {
+      if (latest && events.bufferedAmount) return
+      events.send(JSON.stringify(data))
+      return
+    }
+    if (latest && socket.bufferedAmount) return
     const payload = JSON.stringify(data)
-    if (direct && events?.readyState === 'open') events.send(payload)
-    else send({ type: 'relay', to: 'controller', payloadEncoding: 'json', payload })
+    send({ type: 'relay', to: 'controller', payloadEncoding: 'json', payload })
   }
   function fallback() {
     clearTimeout(upgrade)
@@ -215,6 +222,15 @@ export function host(change: (state: HostState) => void, { multiplayer = false }
   connect()
   return {
     pause,
+    pose({ x, z, yaw, kmh }: Pick<PoseEvent, 'x' | 'z' | 'yaw'> & { readonly kmh: number }) {
+      if (!paired) return
+      const now = performance.now()
+      if (now < nextPoseAt) return
+      nextPoseAt = now - nextPoseAt >= 100 ? now + 100 : nextPoseAt + 100
+      const data: PoseEvent = { type: 'pose', seq: poseSeq, x, z, yaw, speed: kmh }
+      poseSeq = (poseSeq + 1) & 65535
+      event(data)
+    },
     haptic(pattern:string,intensity:number) { if (paired) event({type:'haptic',pattern,intensity}) },
     raceState(status:'COUNTDOWN'|'RACING'|'PAUSED'|'FINISHED',lap:number,time:number,countdown?:number) {
       if (!paired) return false

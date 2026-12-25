@@ -14,6 +14,17 @@ export type LiveRace = RoomBase & { readonly type: 'race'; readonly tick: number
 export type Room = Lobby | LiveRace
 type Message = Room | { readonly type: 'error'; readonly reason: string } | { readonly type: 'pong'; readonly id: number }
 
+export function readInviteCode(search: string): string | null {
+  const [code, duplicate] = new URLSearchParams(search).getAll('join')
+  return duplicate === undefined && code?.length === 6 && /^\d{6}$/.test(code) ? code : null
+}
+
+export function inviteLink(origin: string, code: string): string {
+  const url = new URL('/', origin)
+  url.searchParams.set('join', code)
+  return url.href
+}
+
 function id(value: unknown): value is DriverId {
   return value === 1 || value === 2 || value === 3 || value === 4
 }

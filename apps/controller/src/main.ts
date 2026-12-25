@@ -1,5 +1,6 @@
 import { defaults, inputHz } from '@tiltracer/config'
 import { encode } from '@tiltracer/protocol'
+import { cockpit, fullscreen } from './cockpit.ts'
 import { session } from './session.ts'
 import { oneEuro, roll, steering } from './steering.ts'
 
@@ -17,6 +18,11 @@ const view = new DataView(new ArrayBuffer(12))
 const held = new Map<number, string>()
 let mode: 'gyro' | 'touch' | undefined, active = false, ready = false, paired = false
 let raw: number | null = null, zero = 0, steer = 0, seq = 0, filter = oneEuro()
+const viewPanel = cockpit(pad, () => steer)
+const grip = el('wheel-grip')
+let wheelPointer: number | undefined
+let wheelOrigin = 0
+const portrait = matchMedia('(orientation: portrait)')
 let sensorTimer = 0, permissionAttempt = 0, resuming = false
 let lock: WakeLockSentinel | undefined
 let lastPulse = -Infinity, flash = 0
@@ -37,6 +43,7 @@ function show(id: string, text = '') {
   for (const name of ['join', 'choice', 'calibration', 'paused', 'finished']) el(name).hidden = name !== id
   el('setup').hidden = id === 'pad'
   pad.hidden = id !== 'pad'
+  if (id === 'pad') viewPanel.show()
   if (id === 'choice') sensor.disabled = !isSecureContext
   status.textContent = id === 'choice' && !isSecureContext
     ? 'Gyro memerlukan HTTPS tepercaya. Gunakan Setir Sentuh.' : text
@@ -122,6 +129,7 @@ function start(next: 'touch' | 'gyro') {
   center.disabled = mode === 'gyro' && raw === null
   if (center.disabled) awaitSensor()
   slider.disabled = mode === 'gyro'
+  pad.classList.toggle('touch', mode === 'touch')
   el('mode').textContent = mode === 'gyro' ? 'Sensor' : 'Setir sentuh'
   hint.textContent = ready ? '' : 'Tekan GAS untuk siap'
   link.event({ type: 'input_mode', mode })
@@ -143,6 +151,8 @@ function release() {
   clearTimeout(sensorTimer)
   sensorTimer = 0
   held.clear()
+  if (wheelPointer !== undefined && grip.hasPointerCapture(wheelPointer)) grip.releasePointerCapture(wheelPointer)
+  wheelPointer = undefined
   for (const b of pad.querySelectorAll('.held')) b.classList.remove('held')
   slider.valueAsNumber = steer = 0
   filter = oneEuro()
@@ -158,6 +168,7 @@ function pause(reason: 'manual' | 'hidden' | 'remote') {
 }
 const link = session({
   connected() {
+    viewPanel.reset()
     paired = true
     link.event({ type: 'hello', version: 1, capabilities: {
       gyro: isSecureContext && 'DeviceOrientationEvent' in window, vibrate: 'vibrate' in navigator,
@@ -166,6 +177,7 @@ const link = session({
     show(mode ? 'paused' : 'choice', 'Terhubung ke PC')
   },
   offline(reason, retry) {
+    viewPanel.reset()
     paired = active = false
     release()
     void lock?.release()
@@ -184,6 +196,7 @@ const link = session({
   transport(name) { el('transport').textContent = name },
   event(data) {
     switch (data.type) {
+      case 'pose': viewPanel.push(data, performance.now()); break
       case 'haptic': pulse(data.pattern); break
       case 'game_state':
         if (data.state === 'FINISHED' && typeof data.raceTimeMs === 'number') {
@@ -251,11 +264,19 @@ sensor.onclick = async () => {
   window.addEventListener('deviceorientation', sample)
   awaitSensor()
 }
-el('touch').onclick = el('alternative').onclick = () => start('touch')
-neutral.onclick = () => { if (raw !== null) { zero = raw; start('gyro') } }
+el('touch').onclick = el('alternative').onclick = () => { start('touch'); if (active) void fullscreen() }
+neutral.onclick = () => { if (raw !== null) { zero = raw; start('gyro'); if (active) void fullscreen() } }
 center.onclick = () => { if (mode === 'gyro') calibrate(); else slider.valueAsNumber = steer = 0 }
 el('pause').onclick = () => pause('manual')
-el('resume').onclick = () => { if (mode) start(mode) }
+el('resume').onclick = () => { if (mode) { start(mode); if (active) void fullscreen() } }
+const fullscreenButton = el('fullscreen')
+fullscreenButton.hidden = !document.fullscreenEnabled
+fullscreenButton.onclick = () => { void fullscreen(true) }
+document.addEventListener('fullscreenchange', () => {
+  const label = document.fullscreenElement ? 'Keluar layar penuh' : 'Layar penuh'
+  fullscreenButton.setAttribute('aria-label', label)
+  fullscreenButton.title = label
+})
 el('again').onclick = () => {
   if (!mode || !paired) return
   start(mode)
@@ -266,6 +287,23 @@ slider.oninput = () => { if (mode === 'touch') steer = slider.valueAsNumber / 10
 slider.onpointerdown = e => slider.setPointerCapture(e.pointerId)
 slider.onpointerup = slider.onpointercancel = slider.onlostpointercapture = slider.onkeyup = () => {
   if (mode === 'touch') slider.valueAsNumber = steer = 0
+}
+grip.onpointerdown = e => {
+  if (!active || mode !== 'touch' || wheelPointer !== undefined || e.button !== 0) return
+  wheelPointer = e.pointerId
+  wheelOrigin = portrait.matches ? e.clientY : e.clientX
+  grip.setPointerCapture(wheelPointer)
+}
+grip.onpointermove = e => {
+  if (e.pointerId !== wheelPointer) return
+  const position = portrait.matches ? e.clientY : e.clientX
+  steer = Math.max(-1, Math.min(1, (position - wheelOrigin) / (grip.clientWidth / 2)))
+  slider.valueAsNumber = Math.round(steer * 100)
+}
+grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = e => {
+  if (e.pointerId !== wheelPointer) return
+  wheelPointer = undefined
+  slider.valueAsNumber = steer = 0
 }
 pad.oncontextmenu = e => e.preventDefault()
 for (const button of pad.querySelectorAll<HTMLButtonElement>('button[data-key]')) {
