@@ -9,7 +9,7 @@ import { attachRooms } from './rooms.ts'
 import { attachRaces } from './races.ts'
 import { initPhysics } from '../../game/src/physics.ts'
 
-const { TLS_CERT, TLS_KEY, PUBLIC_ORIGIN, TUNNEL_PORT } = process.env
+const { TLS_CERT, TLS_KEY, PUBLIC_ORIGIN, TUNNEL_PORT, CONTAINER } = process.env
 const local = 'http://127.0.0.1:8443'
 const url = new URL(PUBLIC_ORIGIN ?? local)
 const tls = TLS_CERT && TLS_KEY ? { cert: readFileSync(TLS_CERT), key: readFileSync(TLS_KEY) } : null
@@ -53,5 +53,5 @@ server.on('upgrade', (req, socket, head) => {
 })
 const port = Number(TUNNEL_PORT ?? (url.port || 443))
 if (tls && url.port === '') throw new TypeError('TLS_CERT/TLS_KEY memerlukan port eksplisit pada PUBLIC_ORIGIN, misalnya https://domain:443')
-const bind = tls ? '0.0.0.0' : '127.0.0.1'
+const bind = tls || CONTAINER === '1' ? '0.0.0.0' : '127.0.0.1'
 server.listen(port, bind, () => console.log(`Game & multiplayer: ${url.origin}/\nSetir solo: ${url.origin}/controller`))
