@@ -1,37 +1,35 @@
+import { dialAngle, estimateRpm, rpmMax, speedMax } from './hud.ts'
 import { poseStream } from './pose.ts'
 
-export function cockpit(pad: HTMLElement, readSteer: () => number) {
+export function cockpit(pad: HTMLElement) {
   const canvas = pad.querySelector('canvas')
-  const speed = pad.querySelector('#speed')
-  const rpm = pad.querySelector('#rpm')
-  const tach = pad.querySelector<HTMLElement>('#tach-fill')
+  const speed = pad.querySelector('#speed-value')
+  const rpm = pad.querySelector('#rpm-value')
+  const speedNeedle = pad.querySelector<HTMLElement | SVGElement>('#speed-needle')
+  const rpmNeedle = pad.querySelector<HTMLElement | SVGElement>('#rpm-needle')
   const status = pad.querySelector<HTMLElement>('#telemetry')
-  const rim = pad.querySelector<SVGSVGElement>('#wheel-rim')
-  if (!canvas || !speed || !rpm || !tach || !status || !rim) throw new ReferenceError('cockpit')
+  if (!canvas || !speed || !rpm || !speedNeedle || !rpmNeedle || !status) throw new ReferenceError('cockpit')
   const stream = poseStream()
   let draw: ReturnType<typeof import('./windshield.ts')['windshield']>
-  let frame = 0, entered = false, unavailable = false, previousSteer = NaN
+  let frame = 0, entered = false, unavailable = false
+  let previousSpeed: number | null | undefined = null
 
   const render = (now: number) => {
     if (pad.hidden) { frame = 0; return }
     frame = requestAnimationFrame(render)
-    const steer = readSteer()
-    if (steer !== previousSteer) {
-      rim.style.transform = `rotate(${steer * 105}deg)`
-      previousSteer = steer
-    }
     const pose = stream.sample(now)
     canvas.hidden = !pose || !draw
     status.hidden = Boolean(pose && draw)
     const message = unavailable ? 'Tampilan lintasan tidak tersedia' : 'Menunggu posisi mobil dari PC'
     if (status.textContent !== message) status.textContent = message
-    const kmh = pose ? Math.min(999, Math.round(pose.speed)) : undefined
-    const estimate = kmh === undefined ? undefined : Math.min(8500, 900 + kmh * 30)
-    const speedText = kmh?.toString() ?? '--', rpmText = estimate?.toString() ?? '--'
-    if (speed.textContent !== speedText) speed.textContent = speedText
-    if (rpm.textContent !== rpmText) {
-      rpm.textContent = rpmText
-      tach.style.transform = `scaleX(${(estimate ?? 0) / 8500})`
+    const kmh = pose ? Math.round(pose.speed) : undefined
+    if (kmh !== previousSpeed) {
+      previousSpeed = kmh
+      const estimate = kmh === undefined ? undefined : estimateRpm(kmh)
+      speed.textContent = kmh?.toString() ?? '--'
+      rpm.textContent = estimate?.toString() ?? '--'
+      speedNeedle.style.transform = `rotate(${dialAngle(kmh ?? 0, speedMax)}deg)`
+      rpmNeedle.style.transform = `rotate(${dialAngle(estimate ?? 0, rpmMax)}deg)`
     }
     if (pose) draw?.(pose)
   }

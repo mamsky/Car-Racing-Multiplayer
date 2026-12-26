@@ -13,15 +13,15 @@ const pad = el('pad'), hint = el('hint'), status = el('status')
 const slider = el<HTMLInputElement>('steer'), code = el<HTMLInputElement>('code')
 const submit = el<HTMLButtonElement>('submit'), neutral = el<HTMLButtonElement>('neutral')
 const sensor = el<HTMLButtonElement>('sensor'), center = el<HTMLButtonElement>('center')
+const guide = el<HTMLDialogElement>('guide'), steerZone = el('steer-zone')
 const settings = { ...defaults }
 const view = new DataView(new ArrayBuffer(12))
 const held = new Map<number, string>()
 let mode: 'gyro' | 'touch' | undefined, active = false, ready = false, paired = false
 let raw: number | null = null, zero = 0, steer = 0, seq = 0, filter = oneEuro()
-const viewPanel = cockpit(pad, () => steer)
-const grip = el('wheel-grip')
-let wheelPointer: number | undefined
-let wheelOrigin = 0
+const viewPanel = cockpit(pad)
+let steerPointer: number | undefined
+let steerOrigin = 0
 const portrait = matchMedia('(orientation: portrait)')
 let sensorTimer = 0, permissionAttempt = 0, resuming = false
 let lock: WakeLockSentinel | undefined
@@ -84,6 +84,7 @@ function awaitSensor() {
   }, 1500)
 }
 function sample(e: DeviceOrientationEvent) {
+  if (guide.open) return
   if (e.beta === null || e.gamma === null || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) {
     raw = null
     neutral.disabled = center.disabled = true
@@ -151,8 +152,9 @@ function release() {
   clearTimeout(sensorTimer)
   sensorTimer = 0
   held.clear()
-  if (wheelPointer !== undefined && grip.hasPointerCapture(wheelPointer)) grip.releasePointerCapture(wheelPointer)
-  wheelPointer = undefined
+  const pointer = steerPointer
+  steerPointer = undefined
+  if (pointer !== undefined && steerZone.hasPointerCapture(pointer)) steerZone.releasePointerCapture(pointer)
   for (const b of pad.querySelectorAll('.held')) b.classList.remove('held')
   slider.valueAsNumber = steer = 0
   filter = oneEuro()
@@ -268,6 +270,11 @@ el('touch').onclick = el('alternative').onclick = () => { start('touch'); if (ac
 neutral.onclick = () => { if (raw !== null) { zero = raw; start('gyro'); if (active) void fullscreen() } }
 center.onclick = () => { if (mode === 'gyro') calibrate(); else slider.valueAsNumber = steer = 0 }
 el('pause').onclick = () => pause('manual')
+el('guide-open').onclick = () => {
+  release()
+  if (active) transmit(true)
+  guide.showModal()
+}
 el('resume').onclick = () => { if (mode) { start(mode); if (active) void fullscreen() } }
 const fullscreenButton = el('fullscreen')
 fullscreenButton.hidden = !document.fullscreenEnabled
@@ -283,26 +290,29 @@ el('again').onclick = () => {
   link.event({type:'ready'})
 }
 el('change').onclick = () => { stopSensor(); mode = undefined; show('choice') }
-slider.oninput = () => { if (mode === 'touch') steer = slider.valueAsNumber / 100 }
+slider.oninput = () => {
+  if (guide.open) slider.valueAsNumber = 0
+  else if (mode === 'touch') steer = slider.valueAsNumber / 100
+}
 slider.onpointerdown = e => slider.setPointerCapture(e.pointerId)
 slider.onpointerup = slider.onpointercancel = slider.onlostpointercapture = slider.onkeyup = () => {
   if (mode === 'touch') slider.valueAsNumber = steer = 0
 }
-grip.onpointerdown = e => {
-  if (!active || mode !== 'touch' || wheelPointer !== undefined || e.button !== 0) return
-  wheelPointer = e.pointerId
-  wheelOrigin = portrait.matches ? e.clientY : e.clientX
-  grip.setPointerCapture(wheelPointer)
+steerZone.onpointerdown = e => {
+  if (!active || guide.open || mode !== 'touch' || steerPointer !== undefined || e.button !== 0) return
+  steerPointer = e.pointerId
+  steerOrigin = portrait.matches ? e.clientY : e.clientX
+  steerZone.setPointerCapture(steerPointer)
 }
-grip.onpointermove = e => {
-  if (e.pointerId !== wheelPointer) return
+steerZone.onpointermove = e => {
+  if (e.pointerId !== steerPointer) return
   const position = portrait.matches ? e.clientY : e.clientX
-  steer = Math.max(-1, Math.min(1, (position - wheelOrigin) / (grip.clientWidth / 2)))
+  steer = Math.max(-1, Math.min(1, (position - steerOrigin) / (steerZone.clientWidth / 2)))
   slider.valueAsNumber = Math.round(steer * 100)
 }
-grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = e => {
-  if (e.pointerId !== wheelPointer) return
-  wheelPointer = undefined
+steerZone.onpointerup = steerZone.onpointercancel = steerZone.onlostpointercapture = e => {
+  if (e.pointerId !== steerPointer) return
+  steerPointer = undefined
   slider.valueAsNumber = steer = 0
 }
 pad.oncontextmenu = e => e.preventDefault()
@@ -310,7 +320,7 @@ for (const button of pad.querySelectorAll<HTMLButtonElement>('button[data-key]')
   const key = button.dataset.key
   if (!key) continue
   function set(id: number, down: boolean) {
-    if (!active || !key) return
+    if (!active || guide.open || !key) return
     if (down) held.set(id, key)
     else if (!held.delete(id)) return
     button.classList.toggle('held', [...held.values()].includes(key))
