@@ -7,6 +7,7 @@ export type HostState = {
   code: string; joinUrl: string; transport: string; hint: string
 }
 export const storageKey = 'tiltracer.host'
+type SelectedPose = PoseEvent & { readonly trackId?: number; readonly carId?: number }
 
 export function host(change: (state: HostState) => void, { multiplayer = false }: { readonly multiplayer?: boolean } = {}) {
   let state: HostState = { phase: 'waiting', code: '', joinUrl: '', transport: 'Mode Relay', hint: 'Membuka room...' }
@@ -108,6 +109,7 @@ export function host(change: (state: HostState) => void, { multiplayer = false }
       case 'hello':
         if (paired || direct || data.version !== 1) return
         paired = true
+        nextPoseAt = -Infinity
         clearTimeout(pendingTimer)
         update({ phase: 'connected', hint: 'Pilih setir atau lanjutkan di HP.' })
         try { offer() } catch (error) {
@@ -222,12 +224,13 @@ export function host(change: (state: HostState) => void, { multiplayer = false }
   connect()
   return {
     pause,
-    pose({ x, z, yaw, kmh }: Pick<PoseEvent, 'x' | 'z' | 'yaw'> & { readonly kmh: number }) {
+    pose({ x, z, yaw, kmh, trackId, carId }: Pick<SelectedPose, 'x' | 'z' | 'yaw' | 'trackId' | 'carId'> & { readonly kmh: number }) {
       if (!paired) return
       const now = performance.now()
       if (now < nextPoseAt) return
       nextPoseAt = now - nextPoseAt >= 100 ? now + 100 : nextPoseAt + 100
-      const data: PoseEvent = { type: 'pose', seq: poseSeq, x, z, yaw, speed: kmh }
+      const data: SelectedPose = { type: 'pose', seq: poseSeq, x, z, yaw, speed: kmh,
+        ...(trackId === undefined ? {} : { trackId }), ...(carId === undefined ? {} : { carId }) }
       poseSeq = (poseSeq + 1) & 65535
       event(data)
     },

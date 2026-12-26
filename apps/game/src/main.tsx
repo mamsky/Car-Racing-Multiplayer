@@ -7,6 +7,8 @@ import { initPhysics } from './physics.ts'
 import { Hud, Results, clock } from './hud.tsx'
 import { Multiplayer } from './multiplayer.tsx'
 import { readInviteCode } from './lan-state.ts'
+import { Garage } from './garage.tsx'
+import { trackNames } from './course.ts'
 
 const root = document.getElementById('root')
 const canvas = document.querySelector<HTMLCanvasElement>('#track')
@@ -34,7 +36,12 @@ function App({view}: {view: ReturnType<typeof engine>}) {
   const [inviteCode, setInviteCode] = useState(() => readInviteCode(window.location.search))
   const [multiplayer, setMultiplayer] = useState(inviteCode !== null)
   const sent = useRef('')
+  const started = useRef(false)
   function select(next: typeof screen) {
+    if (next === 'driving' && (!started.current || screen === 'finished')) {
+      view.newRace()
+      started.current = true
+    }
     keys.clear()
     screen = next
     sent.current = ''
@@ -50,6 +57,7 @@ function App({view}: {view: ReturnType<typeof engine>}) {
     remote?.close()
     remote = undefined
     keyboard = false
+    started.current = false
     setRoom(null)
     select('home')
   }
@@ -126,7 +134,7 @@ function App({view}: {view: ReturnType<typeof engine>}) {
   }} />
   if (mode === 'driving') return <Hud data={race} room={room} pause={pause} />
   if (mode === 'finished') return <div className="overlay"><section>
-    <Results data={race} />
+    <Results data={race} trackId={race.trackId} />
     <div className="actions"><button className="primary" onClick={resume}>Balapan lagi</button>
       <button onClick={keyboard ? lobby : local}>{keyboard ? 'Pakai HP' : 'Pakai keyboard'}</button>
       <button className="back" onClick={exit}>Menu utama</button></div>
@@ -134,13 +142,14 @@ function App({view}: {view: ReturnType<typeof engine>}) {
   const titles = { waiting: 'Hubungkan HP', approval: 'Permintaan masuk', connected: 'HP terhubung',
     paused: 'Jeda', offline: 'Koneksi terputus', expired: 'Room ditutup' }
   return <div className="overlay"><section>
-    <div className="route">Sirkuit Arunika</div>
+    <div className="route">{mode === 'paused' ? trackNames[race.trackId] : 'TeRacer · Time Trial'}</div>
     {mode === 'home' ? <>
       <h1>Te<span>Racer</span></h1>
       <p>Time Trial · 3 lap<br />Gunakan HP sebagai setir atau main langsung dari keyboard.</p>
       <div className="actions"><button className="primary" onClick={lobby}>Mulai</button>
-        <button onClick={local}>Main dengan keyboard</button>
-        <button onClick={() => setMultiplayer(true)}>Multiplayer</button></div>
+         <button onClick={local}>Main dengan keyboard</button>
+         <button onClick={() => setMultiplayer(true)}>Multiplayer</button></div>
+      <Garage />
     </> : <>
       <h2>{titles[mode]}</h2>
       {mode === 'waiting' && room?.joinUrl && <Pairing url={room.joinUrl} code={room.code} />}
@@ -151,7 +160,7 @@ function App({view}: {view: ReturnType<typeof engine>}) {
       <div className="actions">
         {mode === 'approval' && <Approval approve={approved => remote?.approve(approved)} />}
         {mode === 'paused' && <><button className="primary" onClick={resume}>Lanjutkan</button>
-          <button onClick={() => { view.mode('menu'); resume() }}>Ulang dari awal</button></>}
+          <button onClick={() => { view.newRace(); resume() }}>Ulang dari awal</button></>}
         {mode === 'expired' && <button className="primary" onClick={lobby}>Buat room baru</button>}
         {(mode === 'waiting' || mode === 'offline') && <button onClick={local}>Main dengan keyboard</button>}
         <button className="back" onClick={exit}>Menu utama</button>
@@ -164,7 +173,7 @@ if (!canvas.getContext('webgl2', {antialias:true})) {
   ui.render(<div className="overlay"><section><h2>WebGL 2 tidak tersedia</h2>
     <p>Aktifkan akselerasi grafis atau buka di browser lain, lalu muat ulang.</p></section></div>)
 } else {
-  ui.render(<div className="overlay"><section role="status">Menyiapkan Sirkuit Arunika...</section></div>)
+  ui.render(<div className="overlay"><section role="status">Menyiapkan lintasan...</section></div>)
   void initPhysics().then(() => {
     const view = engine(canvas,controls,(pattern,intensity) => remote?.haptic(pattern,intensity))
     ui.render(<App view={view} />)

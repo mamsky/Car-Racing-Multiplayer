@@ -3,11 +3,11 @@ import { loadBest, saveBest, sample, type Run } from './ghost.ts'
 import { vehicle, type Input } from './physics.ts'
 
 type Pattern = 'go'|'collision_light'|'collision_hard'|'nitro'
-export function race(car:ReturnType<typeof vehicle>, haptic:(pattern:Pattern,intensity:number)=>void, gridX?:number) {
-  const gates = new Gates(), pose = car.pose
+export function race(car:ReturnType<typeof vehicle>, haptic:(pattern:Pattern,intensity:number)=>void, gridX?:number, trackId:number = 0, carId:number = 0) {
+  const gates = new Gates(trackId), pose = car.pose
   const solo = gridX === undefined
   car.reset({...gates.spawn(),x:gridX ?? 0},true)
-  const best = solo ? loadBest() : null, run:Run = {splits:[],samples:solo ? [sample(pose)] : []}
+  const best = solo ? loadBest(trackId, carId) : null, run:Run = {splits:[],samples:solo ? [sample(pose)] : []}
   const laps:number[] = []
   let ticks = 0, start = 180, resetAt = 0, stuck = 0, lastLap = 0
   let held = false, record = false, notice = '', until = 0, lastImpact = -20
@@ -74,7 +74,7 @@ export function race(car:ReturnType<typeof vehicle>, haptic:(pattern:Pattern,int
       notice = ''
       until = Infinity
       if (solo && (delta===null || delta<0)) {
-        record = ticks<=108000 && saveBest(run)
+        record = ticks<=108000 && saveBest(run, trackId, carId)
         if (!record) notice = 'Ghost tidak tersimpan di perangkat ini.'
       }
     }
@@ -84,5 +84,5 @@ export function race(car:ReturnType<typeof vehicle>, haptic:(pattern:Pattern,int
     if (pending && !pending.reset) car.step()
     finish()
   }
-  return {tick,prepare,finish,snapshot,best,pose,resume(){start=180},get finished(){return laps.length===3},get seconds(){return ticks/60},get revision():number{return revision}}
+  return {tick,prepare,finish,snapshot,best,pose,trackId,carId,resume(){start=180},get finished(){return laps.length===3},get seconds(){return ticks/60},get revision():number{return revision}}
 }

@@ -26,12 +26,13 @@ test('rejects stale, duplicate and invalid pose packets without extending freshn
 
 test('clears interpolation and accepts a new sequence after reset', () => {
   const stream = poseStream()
-  stream.push(packet, 100)
+  stream.push({ ...packet, trackId: 3, carId: 2 }, 100)
   stream.reset()
 
   assert.equal(stream.sample(150), undefined)
-  stream.push({ ...packet, seq: 40000, z: 30 }, 160)
-  assert.equal(stream.sample(160)?.z, 30)
+  stream.push({ ...packet, seq: 40000, z: 30, trackId: 5, carId: 0 }, 160)
+  const { z, trackId, carId } = stream.sample(160)
+  assert.deepEqual({ z, trackId, carId }, { z: 30, trackId: 5, carId: 0 })
 })
 
 test('snaps to a reset position instead of travelling across the course', () => {
@@ -40,4 +41,35 @@ test('snaps to a reset position instead of travelling across the course', () => 
   stream.push({ ...packet, seq: 0, x: 230 }, 200)
 
   assert.equal(stream.sample(200)?.x, 230)
+})
+
+for (const field of ['trackId', 'carId']) {
+  test(`rejects invalid optional ${field} values`, () => {
+    for (const invalid of [-1, 6, 1.5, '1', null, Infinity]) {
+      const stream = poseStream()
+      stream.push(packet, 100)
+      stream.push({ ...packet, seq: 0, [field]: invalid, z: 999 }, 200)
+
+      assert.equal(stream.sample(200)?.z, 10)
+    }
+  })
+
+  test(`snaps on ${field} switch without accepting a delayed packet from the old selection`, () => {
+    const stream = poseStream()
+    stream.push({ ...packet, [field]: 0 }, 100)
+    stream.push({ ...packet, seq: 0, [field]: 5, z: 9 }, 200)
+    stream.push({ ...packet, seq: 65535, [field]: 0 }, 210)
+
+    assert.equal(stream.sample(210)?.[field], 5)
+    assert.equal(stream.sample(210)?.z, 9)
+  })
+}
+
+test('keeps both IDs on interpolated samples', () => {
+  const stream = poseStream()
+  stream.push({ ...packet, trackId: 5, carId: 0 }, 100)
+  stream.push({ ...packet, seq: 0, z: 8, trackId: 5, carId: 0 }, 200)
+
+  const { z, trackId, carId } = stream.sample(250)
+  assert.deepEqual({ z, trackId, carId }, { z: 9, trackId: 5, carId: 0 })
 })

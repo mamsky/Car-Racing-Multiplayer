@@ -1,11 +1,13 @@
 import { decodeRace, encode } from '@tiltracer/protocol'
 import type { Input } from './physics.ts'
-import { readRoom, type LiveDriver, type Lobby, type Room } from './lan-state.ts'
+import { readRoom, type LiveDriver, type LiveRace, type Lobby, type Room } from './lan-state.ts'
+import { readSelection } from './selection.ts'
 
 type Request = { readonly type: 'create'; readonly name: string }
   | { readonly type: 'join'; readonly name: string; readonly code: string }
 
 export function lanSession(request: Request, update: (room: Room) => void, fail: (reason: string, closed: boolean) => void) {
+  const selection = readSelection()
   const url = new URL('/race', location.href)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   const socket = new WebSocket(url)
@@ -60,19 +62,26 @@ export function lanSession(request: Request, update: (room: Room) => void, fail:
     return true
   }
 
-  socket.addEventListener('open', () => socket.send(JSON.stringify({ ...request, binary: true })), options)
+  function acceptRace(frame: Omit<LiveRace, 'trackId' | 'players'> & {
+    readonly players: readonly Omit<LiveDriver, 'name' | 'carId' | 'color'>[]
+  }, lobby: Lobby, now: number) {
+    const players: LiveDriver[] = []
+    for (const player of frame.players) {
+      const member = lobby.players.find(driver => driver.id === player.id)
+      if (!member) return false
+      players.push({ ...player, ...member })
+    }
+    return accept({ ...frame, trackId: lobby.trackId, players }, now)
+  }
+
+  socket.addEventListener('open', () => socket.send(JSON.stringify({ ...request, ...selection, binary: true })), options)
   socket.addEventListener('message', (event: MessageEvent<unknown>) => {
     const now = performance.now()
     if (event.data instanceof ArrayBuffer && roster) {
       const decoded = decodeRace(event.data)
       if (!decoded || !decoded.players.some(player => player.id === roster?.you)) return
-      const players: LiveDriver[] = []
-      for (const player of decoded.players) {
-        const member = roster.players.find(driver => driver.id === player.id)
-        if (!member) return
-        players.push({ ...player, name: member.name, delta: null, record: false })
-      }
-      if (accept({ type: 'race', code: roster.code, you: roster.you, tick: decoded.tick, players }, now)
+      const players = decoded.players.map(player => ({ ...player, delta: null, record: false }))
+      if (acceptRace({ type: 'race', code: roster.code, you: roster.you, tick: decoded.tick, players }, roster, now)
         && !closed && pingTimer === undefined) {
         pingTimer = window.setInterval(() => {
           if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 0) return
@@ -98,7 +107,8 @@ export function lanSession(request: Request, update: (room: Room) => void, fail:
         return
       case 'race':
         if (pingTimer !== undefined) return
-        accept(message, now)
+        if (roster) acceptRace(message, roster, now)
+        else accept(message, now)
         return
       case 'lobby':
         accept(message, now)

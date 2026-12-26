@@ -2,10 +2,11 @@ import * as T from 'three'
 import { vehicle, step, type Input } from './physics.ts'
 import { race } from './race.ts'
 import { replay } from './ghost.ts'
-import { course } from './course.ts'
+import { course, nextTrack } from './course.ts'
 import { makeCar } from './car.ts'
 import { frameBudget } from './frame-budget.ts'
-import type { LiveRace } from './lan-state.ts'
+import type { LiveDriver, LiveRace } from './lan-state.ts'
+import { readSelection, type Selection } from './selection.ts'
 
 export type Display = ReturnType<ReturnType<typeof race>['snapshot']>
 
@@ -17,33 +18,65 @@ type Prediction = {
   order: number[]
 }
 
+function carResources(body: T.Object3D) {
+  const geometries = new Set<T.BufferGeometry>(), materials = new Set<T.Material>()
+  body.traverse(part => {
+    if (!(part instanceof T.Mesh)) return
+    geometries.add(part.geometry)
+    for (const material of Array.isArray(part.material) ? part.material : [part.material]) materials.add(material)
+  })
+  return { geometries, materials }
+}
+
+function disposeCar(body: T.Object3D) {
+  body.removeFromParent()
+  const { geometries, materials } = carResources(body)
+  for (const item of geometries) item.dispose()
+  for (const item of materials) item.dispose()
+}
+
+function ghostCar(selection: Selection) {
+  const body = makeCar(selection.color, selection.carId).body
+  const { materials } = carResources(body)
+  const tint = new T.MeshBasicMaterial({color:0x85ecff,transparent:true,opacity:.28,depthWrite:false})
+  body.traverse(part => { if (part instanceof T.Mesh) part.material = tint })
+  for (const material of materials) material.dispose()
+  body.visible = false
+  return body
+}
+
 export function engine(canvas: HTMLCanvasElement, read: () => Input | null, haptic: Parameters<typeof race>[1]) {
   const renderer = new T.WebGLRenderer({ canvas, antialias:true })
   const camera = new T.PerspectiveCamera(65,1,.1,1400)
   const scene = new T.Scene()
-  course(scene)
-  const car = makeCar()
-  const ghost = makeCar().body
-  const tint = new T.MeshBasicMaterial({color:0x85ecff,transparent:true,opacity:.28,depthWrite:false})
-  ghost.traverse(part => { if (part instanceof T.Mesh) part.material = tint })
+  let trackId = 0, soloTrack = 0, previousSoloTrack = -1, selection = readSelection()
+  let disposeCourse = course(scene, trackId)
+  let car = makeCar(selection.color, selection.carId), ghost = ghostCar(selection)
   scene.add(car.body,ghost)
-  const physics = vehicle(), pose = physics.pose, previous = {...pose}
-  let run = race(physics,haptic), publish: ((data:Display)=>void) | undefined
+  let physics = vehicle(soloTrack, selection.carId), pose = physics.pose
+  let run = race(physics,haptic,undefined,soloTrack,selection.carId)
+  const previous = {...pose}
+  const snapshot = () => ({...run.snapshot(), trackId: soloTrack, carId: selection.carId})
+  let publish: ((data:ReturnType<typeof snapshot>)=>void) | undefined
   let lastUpdate = -Infinity
   const aim = new T.Vector3(), back = new T.Vector3()
   let driving = false, preview = true, redraw = true
   let time = performance.now(), elapsed = 0, chaseYaw = 0
   let live: LiveRace | null = null
   const budget = frameBudget()
-  const fleet = new Map<number, ReturnType<typeof makeCar>>()
-  const paints = [0xff541e, 0x59c9ff, 0xc0ff52, 0xff9485]
+  const fleet = new Map<number, ReturnType<typeof makeCar> & Selection>()
   let prediction: Prediction | null = null
-  const predicted = new Map<number, { x: number; z: number; yaw: number }>()
 
   function dropPrediction() {
     prediction?.car.free()
     prediction = null
-    predicted.clear()
+  }
+
+  function showTrack(next: number) {
+    if (next === trackId) return
+    disposeCourse()
+    disposeCourse = course(scene, next)
+    trackId = next
   }
 
   function older(later: number, earlier: number) {
@@ -51,9 +84,9 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
     return delta > 0 && delta < 32768
   }
 
-  function reconcile(you: LiveRace['players'][number]) {
+  function reconcile(you: LiveDriver) {
     if (!prediction) {
-      prediction = { car: vehicle(), controls: new Map(), ack: you.ack, revision: you.revision, order: [] }
+      prediction = { car: vehicle(trackId, you.carId), controls: new Map(), ack: you.ack, revision: you.revision, order: [] }
     }
     const { car, controls } = prediction
     if (prediction.revision !== you.revision) {
@@ -76,16 +109,14 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
       const input = controls.get(seq)
       if (input) car.advance(input)
     }
-    const { pose } = car
-    predicted.set(you.id, { x: pose.x, z: pose.z, yaw: pose.yaw })
   }
 
   function predict(input: Input, seq: number) {
     if (!live) return
     const you = live.players.find(player => player.id === live?.you)
     if (!you || you.finished) return
-    if (!prediction) reconcile(you)
-    const { car, controls, order } = prediction!
+    if (!prediction) return
+    const { car, controls, order } = prediction
     controls.set(seq, input)
     order.push(seq)
     if (order.length > 240) {
@@ -93,7 +124,6 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
       if (stale !== undefined) controls.delete(stale)
     }
     car.advance(input)
-    predicted.set(you.id, { x: car.pose.x, z: car.pose.z, yaw: car.pose.yaw })
   }
 
   function resize() {
@@ -107,7 +137,7 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
   window.addEventListener('resize',resize)
   canvas.addEventListener('webglcontextrestored',resize)
   function reset() {
-    run = race(physics,haptic)
+    run = race(physics,haptic,undefined,soloTrack,selection.carId)
     Object.assign(previous,pose)
     chaseYaw = elapsed = 0
     car.lights.color.setHex(0xe32526)
@@ -125,25 +155,22 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
     camera.fov = 65 + 15 * Math.min(1,speed/260)
   }
   function drawLive(frame: LiveRace, delta: number) {
-    for (const model of fleet.values()) model.body.visible = false
     const alpha = 1 - Math.exp(-24 * delta)
     for (const player of frame.players) {
-      let model = fleet.get(player.id)
-      const fresh = !model
-      if (!model) {
-        model = makeCar(paints[player.id - 1])
-        fleet.set(player.id, model)
+      const existing = fleet.get(player.id)
+      const model = existing ?? { ...makeCar(player.color, player.carId), carId: player.carId, color: player.color }
+      if (!existing) {
+        fleet.set(player.id,model)
         scene.add(model.body)
       }
       const { body, front } = model
-      const local = player.id === frame.you ? predicted.get(player.id) : undefined
+      const local = player.id === frame.you ? prediction?.car.pose : undefined
       const x = local?.x ?? player.x, z = local?.z ?? player.z, yaw = local?.yaw ?? player.yaw
-      const jump = fresh || Math.hypot(x - body.position.x, z - body.position.z) > 12
+      const jump = !existing || Math.hypot(x - body.position.x, z - body.position.z) > 12
       const turn = yaw - body.rotation.y
       body.rotation.y = jump ? yaw : body.rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha
       body.position.x = jump ? x : T.MathUtils.lerp(body.position.x, x, alpha)
       body.position.z = jump ? z : T.MathUtils.lerp(body.position.z, z, alpha)
-      body.visible = true
       for (const wheel of front) wheel.rotation.y = -.45 * player.steer
       if (player.id === frame.you) {
         chaseYaw = body.rotation.y
@@ -195,29 +222,59 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
     renderer.render(scene,camera)
     if (!preview && (now-lastUpdate>=33 || run.finished)) {
       lastUpdate = now
-      publish?.(run.snapshot())
+      publish?.(snapshot())
     }
   }
   renderer.setAnimationLoop(tick)
   return {
-    snapshot: () => run.snapshot(),
+    snapshot,
     fps: () => budget.fps,
-    subscribe(listener: (data:Display)=>void) { publish = listener },
+    subscribe(listener: (data:ReturnType<typeof snapshot>)=>void) { publish = listener },
+    newRace() {
+      const next = readSelection()
+      const nextId = nextTrack(previousSoloTrack)
+      previousSoloTrack = nextId
+      if (soloTrack !== nextId || selection.carId !== next.carId) {
+        physics.free()
+        physics = vehicle(nextId, next.carId)
+        pose = physics.pose
+      }
+      if (selection.carId !== next.carId || selection.color !== next.color) {
+        disposeCar(car.body)
+        disposeCar(ghost)
+        car = makeCar(next.color, next.carId)
+        ghost = ghostCar(next)
+        scene.add(car.body, ghost)
+      }
+      soloTrack = nextId
+      selection = next
+      showTrack(soloTrack)
+      reset()
+    },
     live(frame: LiveRace | null) {
       if (frame === null && live === null) return
-      if (live === null || frame === null) {
+      const changed = frame?.trackId !== live?.trackId || frame?.code !== live?.code || frame?.you !== live?.you
+      if (changed) {
         const scale = budget.scale
         budget.reset()
         if (scale !== budget.scale) resize()
-        for (const model of fleet.values()) model.body.visible = false
+        showTrack(frame?.trackId ?? soloTrack)
         car.body.visible = frame === null
         ghost.visible = false
         dropPrediction()
         redraw = true
       }
+      for (const [id, model] of fleet) {
+        const player = frame?.players.find(candidate => candidate.id === id)
+        if (!changed && player?.carId === model.carId && player.color === model.color) continue
+        disposeCar(model.body)
+        fleet.delete(id)
+      }
+      const previousDriver = live?.players.find(player => player.id === live?.you)
       live = frame
       if (frame) {
         const you = frame.players.find(player => player.id === frame.you)
+        if (previousDriver?.carId !== you?.carId || previousDriver?.color !== you?.color) dropPrediction()
         if (you && !you.finished) reconcile(you)
         else dropPrediction()
       }
@@ -227,12 +284,11 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
       driving = mode === 'drive'
       if (mode === 'menu') { preview = true; reset() }
       if (driving) {
-        if (run.finished) reset()
-        else run.resume()
+        run.resume()
         preview = false
         time = performance.now()
         lastUpdate = -Infinity
-        publish?.(run.snapshot())
+        publish?.(snapshot())
       }
       redraw = true
     }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Garage } from './garage.tsx'
 
 export interface EntryProps {
   connect: (name: string, code?: string) => void
@@ -16,9 +17,11 @@ export function Entry({ connect, exit, error, busy, inviteCode }: EntryProps) {
 
   return (
     <div className="overlay">
-      <section aria-busy={busy || undefined}>
+      <section className="garage-entry" aria-busy={busy || undefined}>
         <div className="route">Sirkuit Arunika · Multiplayer</div>
         <h2>Balapan bersama</h2>
+        <div className="garage-entry-layout">
+          <Garage />
         <form className="entry" onSubmit={e => {
           e.preventDefault()
           if (!busy && nameOk && (joinOk || !code)) connect(name.trim(), joinOk ? code : undefined)
@@ -71,6 +74,7 @@ export function Entry({ connect, exit, error, busy, inviteCode }: EntryProps) {
           {error && <p className="entry-error" role="status">{error}</p>}
           {busy && <p className="entry-busy" role="status">Menyambung…</p>}
         </form>
+        </div>
       </section>
     </div>
   )

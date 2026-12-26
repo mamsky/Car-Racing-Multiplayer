@@ -1,5 +1,23 @@
+export type RacePlayerId = 1 | 2 | 3 | 4
+export type RaceSelection = { readonly carId: number; readonly color: number }
+
+export const defaultTrackId = 0
+const defaultColors = { 1: 0xff541e, 2: 0x59c9ff, 3: 0xc0ff52, 4: 0xff9485 } as const
+
+export function isTrackId(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 5
+}
+
+export function readRaceSelection(value: { readonly carId?: unknown; readonly color?: unknown },
+  playerId: RacePlayerId): RaceSelection | null {
+  const { carId = 0, color = defaultColors[playerId] } = value
+  return typeof carId === 'number' && Number.isInteger(carId) && carId >= 0 && carId <= 5
+    && typeof color === 'number' && Number.isInteger(color) && color >= 0 && color <= 0xffffff
+    ? { carId, color } : null
+}
+
 export type RacePlayer = {
-  readonly id: 1 | 2 | 3 | 4
+  readonly id: RacePlayerId
   readonly ack: number | null
   readonly vx: number
   readonly vz: number
@@ -19,7 +37,7 @@ export type RacePlayer = {
   readonly notice: string
 }
 
-type RacePacket = { readonly tick: number; readonly players: RacePlayer[] }
+export type RacePacket = { readonly tick: number; readonly players: RacePlayer[] }
 const headerBytes = 8
 const carBytes = 40
 const magic = 0x5452

@@ -1,17 +1,24 @@
-import { track } from './course.ts'
+import { trackFor } from './course.ts'
 
-type Point = { x:number; z:number }
-const gates = Array.from({length:16}, (_,i) => {
-  const u = (i+1)/16
-  const p = i===15 ? {x:0,z:-9.75} : track.getPointAt(u)
-  const d = i===15 ? {x:0,z:-1} : track.getTangentAt(u)
-  return {x:p.x,z:p.z,yaw:Math.atan2(-d.x,-d.z),dx:d.x,dz:d.z}
-})
+type Point = { readonly x:number; readonly z:number }
+type Gate = Point & { readonly yaw:number; readonly dx:number; readonly dz:number }
+const gateCount = 16
 
 export class Gates {
+  private readonly gates: readonly Gate[]
   passed = 0
+  constructor(trackId = 0) {
+    const track = trackFor(trackId)
+    this.gates = Array.from({length:gateCount}, (_,index) => {
+      if (index === gateCount - 1) return {x:0,z:-9.75,yaw:-0,dx:0,dz:-1}
+      const distance = (index+1)/gateCount
+      const {x,z} = track.getPointAt(distance)
+      const {x:dx,z:dz} = track.getTangentAt(distance)
+      return {x,z,yaw:Math.atan2(-dx,-dz),dx,dz}
+    })
+  }
   cross(a:Point,b:Point) {
-    const gate = gates[this.passed%16]
+    const gate = this.gates[this.passed%gateCount]
     if (!gate) return false
     const {x,z,dx,dz} = gate
     const from = (a.x-x)*dx+(a.z-z)*dz, to = (b.x-x)*dx+(b.z-z)*dz
@@ -22,7 +29,7 @@ export class Gates {
     return true
   }
   spawn() {
-    const last = gates[(this.passed-1)%16]
+    const last = this.gates[(this.passed-1)%gateCount]
     return last ? {x:last.x,z:last.z,yaw:last.yaw} : {x:0,z:0,yaw:0}
   }
 }

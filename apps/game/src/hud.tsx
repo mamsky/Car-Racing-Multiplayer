@@ -1,8 +1,16 @@
-import { track } from './course.ts'
+import { trackFor, trackNames } from './course.ts'
 import type { Display } from './engine.ts'
 import type { HostState } from './host.ts'
 
-const outline = track.getSpacedPoints(160).map(p => `${Math.round(p.x)},${Math.round(p.z)}`).join(' ')
+const maps = trackNames.map((_, trackId) => {
+  const points = trackFor(trackId).getSpacedPoints(160)
+  const xs = points.map(point => point.x), zs = points.map(point => point.z)
+  const padding = 40
+  const left = Math.floor(Math.min(...xs)) - padding, top = Math.floor(Math.min(...zs)) - padding
+  const width = Math.ceil(Math.max(...xs)) - left + padding, height = Math.ceil(Math.max(...zs)) - top + padding
+  return { outline: points.map(point => `${Math.round(point.x)},${Math.round(point.z)}`).join(' '),
+    viewBox: `${left} ${top} ${width} ${height}` }
+})
 export function clock(seconds:number) {
   const ms = Math.round(seconds*1000)
   const two = (n:number) => String(n).padStart(2,'0')
@@ -14,11 +22,20 @@ function Delta({value}:{value:number|null}) {
   return <small className={value > 0 ? 'slower' : 'faster'}>Ghost {value >= 0 ? '+' : ''}{value.toFixed(3)} s</small>
 }
 
-export function Hud({data,room,pause}:{data:Display;room:HostState|null;pause:()=>void}) {
-  const {lap,laps,time,count,kmh,nitro,steer,notice,delta} = data
+export function Minimap({trackId,x,z}:{readonly trackId:number;readonly x:number;readonly z:number}) {
+  const map = maps[trackId]
+  return map && <svg className="board map" role="img" aria-label={`Posisi di ${trackNames[trackId]}`} viewBox={map.viewBox}>
+    <polyline points={map.outline} fill="none" stroke="currentColor" strokeWidth="16" />
+    <path d="M-32 -10h64" stroke="var(--lime)" strokeWidth="14" />
+    <circle cx={x} cy={z} r="27" fill="var(--lime)" stroke="var(--base)" strokeWidth="10" />
+  </svg>
+}
+
+export function Hud({data,room,pause}:{data:Display & {readonly trackId:number};room:HostState|null;pause:()=>void}) {
+  const {lap,laps,time,count,kmh,nitro,steer,notice,delta,trackId} = data
   const weak = room?.rtt !== undefined && room.rtt > 150
   return <div className="hud">
-    <div className="board lap">LAP {lap}/3<small>BEST {laps.length ? clock(Math.min(...laps)) : '--:--.---'}</small></div>
+    <div className="board lap">LAP {lap}/3<small>{trackNames[trackId]}</small><small>BEST {laps.length ? clock(Math.min(...laps)) : '--:--.---'}</small></div>
     <div className="board timing"><time>{clock(time)}</time><Delta value={delta} /></div>
     <div className="connection">
       {room ? <div className="board">HP · {room.rtt === undefined ? '...' : `${room.rtt} ms`}<small>{room.transport}</small></div>
@@ -27,11 +44,7 @@ export function Hud({data,room,pause}:{data:Display;room:HostState|null;pause:()
     </div>
     {count >= 0 ? <strong className="count" role="status">{count || 'GO!'}</strong>
       : (notice || weak) && <div className="board alert" role="status">{notice || 'Koneksi lemah'}</div>}
-    <svg className="board map" role="img" aria-label="Posisi di Sirkuit Arunika" viewBox="-75 -285 520 625">
-      <polyline points={outline} fill="none" stroke="currentColor" strokeWidth="16" />
-      <path d="M-32 -10h64" stroke="var(--lime)" strokeWidth="14" />
-      <circle cx={data.x} cy={data.z} r="27" fill="var(--lime)" stroke="var(--base)" strokeWidth="10" />
-    </svg>
+    <Minimap trackId={trackId} x={data.x} z={data.z} />
     <svg className="board steering" viewBox="-110 -12 220 24" role="img" aria-label={`Setir ${Math.round(100*steer)}%`}>
       <path d="M-100 0H100 M0 -9V9" stroke="var(--sub)" strokeWidth="3" />
       <circle cx={steer*100} cy="0" r="8" fill="var(--lime)" />
@@ -42,10 +55,10 @@ export function Hud({data,room,pause}:{data:Display;room:HostState|null;pause:()
   </div>
 }
 
-export function Results({data}:{data:Display}) {
+export function Results({data,trackId}:{data:Display;trackId:number}) {
   const best = Math.min(...data.laps)
   return <>
-    <div className="route">Sirkuit Arunika · Finis</div>
+    <div className="route">{trackNames[trackId]} · Finis</div>
     <h2>{clock(data.time)}</h2>
     <div className="results">{data.laps.map((lap,i) => <div key={i}>
       Lap {i+1} <b>{lap===best && 'Terbaik'}</b> <time>{clock(lap)}</time>

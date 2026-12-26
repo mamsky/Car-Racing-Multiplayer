@@ -1,11 +1,13 @@
 import { Quaternion, type Object3D } from 'three'
 import type { Pose } from './physics.ts'
 
-const key = 'tiltracer.arunika.3lap.v1'
+const key = (trackId: number, carId: number) => `tiltracer.3lap.v1.${trackId}.${carId}`
 export type Run = { splits:number[]; samples:number[][] }
-export function loadBest(): Run | null {
+export function loadBest(trackId = 0, carId = 0): Run | null {
   try {
-    const saved:unknown = JSON.parse(localStorage.getItem(key) ?? 'null')
+    const stored = localStorage.getItem(key(trackId, carId))
+      ?? (trackId === 0 && carId === 0 ? localStorage.getItem('tiltracer.arunika.3lap.v1') : null)
+    const saved:unknown = JSON.parse(stored ?? 'null')
     if (!saved || typeof saved !== 'object' || !('splits' in saved) || !('samples' in saved)) return null
     const {splits,samples} = saved
     if (!Array.isArray(splits) || splits.length!==48 || !splits.every((s,i)=>Number.isFinite(s) && s>(splits[i-1]??0))) return null
@@ -18,8 +20,8 @@ export function loadBest(): Run | null {
   }
 }
 
-export function saveBest(run:Run) {
-  try { localStorage.setItem(key,JSON.stringify(run)); return true }
+export function saveBest(run:Run, trackId = 0, carId = 0) {
+  try { localStorage.setItem(key(trackId, carId),JSON.stringify(run)); return true }
   catch (err) {
     if (err instanceof DOMException) return false
     throw err

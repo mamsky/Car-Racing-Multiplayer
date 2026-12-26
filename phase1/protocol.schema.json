@@ -274,7 +274,9 @@
         "x": { "type": "number" },
         "z": { "type": "number" },
         "yaw": { "type": "number", "description": "Raw, unwrapped right-handed rotation about +Y in radians. Zero faces -Z, positive pi/2 faces -X." },
-        "speed": { "type": "number", "minimum": 0, "description": "Speed in km/h." }
+        "speed": { "type": "number", "minimum": 0, "description": "Speed in km/h." },
+        "trackId": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "carId": { "type": "integer", "minimum": 0, "maximum": 5 }
       },
       "required": ["type", "seq", "x", "z", "yaw", "speed"],
       "additionalProperties": false
