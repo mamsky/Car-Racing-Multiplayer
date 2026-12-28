@@ -14,6 +14,7 @@
 !apps/game/src/**/*.ts
 !apps/game/src/**/*.tsx
 !apps/game/src/**/*.css
+!apps/game/src/**/*.glb
 !apps/server/package.json
 !apps/server/src/**/*.ts
 !packages/config/package.json
