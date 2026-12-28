@@ -1,7 +1,7 @@
 .garage {
-  --garage-space: 8px;
-  --garage-line: color-mix(in srgb, var(--ink) 16%, transparent);
-  --garage-radius: 8px;
+  --garage-space: var(--space);
+  --garage-line: var(--rim);
+  --garage-radius: var(--radius);
   display: grid;
   min-width: 0;
   gap: calc(2 * var(--garage-space));
@@ -29,7 +29,7 @@
 
 .garage-heading span, .garage-stats dt {
   color: var(--sub);
-  font: bold .875rem/1.5 monospace;
+  font: bold .875rem/1.5 var(--data-font);
 }
 
 .garage-preview {

@@ -5,6 +5,9 @@ import { replay } from './ghost.ts'
 import { course, nextTrack } from './course.ts'
 import { makeCar } from './car.ts'
 import { frameBudget } from './frame-budget.ts'
+import { graphics, readQuality } from './graphics.ts'
+import { chaseCamera, effects, playerLights } from './effects.ts'
+import { rain } from './rain.ts'
 import type { LiveDriver, LiveRace } from './lan-state.ts'
 import { readSelection, type Selection } from './selection.ts'
 
@@ -45,13 +48,32 @@ function ghostCar(selection: Selection) {
   return body
 }
 
+function raceCar(selection: Selection) {
+  const model = makeCar(selection.color, selection.carId)
+  model.body.traverse(part => {
+    if (part instanceof T.Mesh && !(part.material instanceof T.MeshBasicMaterial)) part.castShadow = true
+  })
+  return model
+}
+
+function signedTravel(offset: T.Vector3, yaw: number) {
+  const forward = -offset.x * Math.sin(yaw) - offset.z * Math.cos(yaw)
+  return Math.sign(forward) * Math.hypot(offset.x, offset.z)
+}
+
+const brakeGlow = { idle:.65, active:3 } as const
+
 export function engine(canvas: HTMLCanvasElement, read: () => Input | null, haptic: Parameters<typeof race>[1]) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias:true })
   const camera = new T.PerspectiveCamera(65,1,.1,1400)
   const scene = new T.Scene()
+  const render = graphics(canvas, scene), { renderer } = render
+  const particles = effects(scene), lights = playerLights(), chase = chaseCamera(camera)
+  const quality = readQuality(), weather = rain(scene, quality)
+  const detail = { low: .48, medium: .68, high: .85, ultra: 1 }[quality]
   let trackId = 0, soloTrack = 0, previousSoloTrack = -1, selection = readSelection()
   let disposeCourse = course(scene, trackId)
-  let car = makeCar(selection.color, selection.carId), ghost = ghostCar(selection)
+  render.attachCourse()
+  let car = raceCar(selection), ghost = ghostCar(selection)
   scene.add(car.body,ghost)
   let physics = vehicle(soloTrack, selection.carId), pose = physics.pose
   let run = race(physics,haptic,undefined,soloTrack,selection.carId)
@@ -59,9 +81,11 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
   const snapshot = () => ({...run.snapshot(), trackId: soloTrack, carId: selection.carId})
   let publish: ((data:ReturnType<typeof snapshot>)=>void) | undefined
   let lastUpdate = -Infinity
-  const aim = new T.Vector3(), back = new T.Vector3()
+  const travel = new T.Vector3()
   let driving = false, preview = true, redraw = true
-  let time = performance.now(), elapsed = 0, chaseYaw = 0
+  let snap = true, liveBrake = 0, soloBrake = 0
+  const impacts = new Set<number>()
+  let time = performance.now(), elapsed = 0
   let live: LiveRace | null = null
   const budget = frameBudget()
   const fleet = new Map<number, ReturnType<typeof makeCar> & Selection>()
@@ -70,12 +94,15 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
   function dropPrediction() {
     prediction?.car.free()
     prediction = null
+    liveBrake = 0
   }
 
   function showTrack(next: number) {
     if (next === trackId) return
+    render.detachCourse()
     disposeCourse()
     disposeCourse = course(scene, next)
+    render.attachCourse()
     trackId = next
   }
 
@@ -116,6 +143,7 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
     const you = live.players.find(player => player.id === live?.you)
     if (!you || you.finished) return
     if (!prediction) return
+    liveBrake = input.brake
     const { car, controls, order } = prediction
     controls.set(seq, input)
     order.push(seq)
@@ -129,8 +157,9 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
   function resize() {
     camera.aspect = innerWidth / innerHeight
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(1.5,devicePixelRatio) * budget.scale)
-    renderer.setSize(innerWidth,innerHeight,false)
+    render.resize(budget.scale)
+    particles.resize(canvas.height, detail * budget.scale)
+    weather.resize(budget.scale)
     redraw = true
   }
   resize()
@@ -139,26 +168,28 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
   function reset() {
     run = race(physics,haptic,undefined,soloTrack,selection.carId)
     Object.assign(previous,pose)
-    chaseYaw = elapsed = 0
-    car.lights.color.setHex(0xe32526)
+    elapsed = soloBrake = 0
+    snap = true
+    particles.reset(trackId)
+    weather.reset()
+    lights.reset()
+    car.lights.emissiveIntensity = brakeGlow.idle
     for (const wheel of car.front) wheel.rotation.y = 0
     redraw = true
   }
   const neutral = { throttle:0,brake:0,steer:0,buttons:0 }
-  function chase(body: typeof car.body, speed: number) {
-    back.set(Math.sin(chaseYaw),0,Math.cos(chaseYaw))
-    camera.position.copy(body.position).addScaledVector(back,6.3)
-    camera.position.y = 3.25
-    aim.copy(body.position).addScaledVector(back,-5)
-    aim.y = 1.25
-    camera.lookAt(aim)
-    camera.fov = 65 + 15 * Math.min(1,speed/260)
-  }
   function drawLive(frame: LiveRace, delta: number) {
     const alpha = 1 - Math.exp(-24 * delta)
+    const driver = frame.players.find(player => player.id === frame.you)
+    const local = prediction?.car.pose
+    const tracked = fleet.get(frame.you)
+    if (driver && tracked && Math.hypot((local?.x ?? driver.x) - tracked.body.position.x,
+      (local?.z ?? driver.z) - tracked.body.position.z) > 12) snap = true
+    if (snap) { particles.reset(trackId); weather.reset() }
+    let speed = 0
     for (const player of frame.players) {
       const existing = fleet.get(player.id)
-      const model = existing ?? { ...makeCar(player.color, player.carId), carId: player.carId, color: player.color }
+      const model = existing ?? { ...raceCar(player), carId: player.carId, color: player.color }
       if (!existing) {
         fleet.set(player.id,model)
         scene.add(model.body)
@@ -167,59 +198,97 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
       const local = player.id === frame.you ? prediction?.car.pose : undefined
       const x = local?.x ?? player.x, z = local?.z ?? player.z, yaw = local?.yaw ?? player.yaw
       const jump = !existing || Math.hypot(x - body.position.x, z - body.position.z) > 12
+      travel.copy(body.position).negate()
       const turn = yaw - body.rotation.y
       body.rotation.y = jump ? yaw : body.rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha
       body.position.x = jump ? x : T.MathUtils.lerp(body.position.x, x, alpha)
       body.position.z = jump ? z : T.MathUtils.lerp(body.position.z, z, alpha)
+      if (!jump) model.spinWheels(signedTravel(travel.add(body.position), body.rotation.y))
       for (const wheel of front) wheel.rotation.y = -.45 * player.steer
-      if (player.id === frame.you) {
-        chaseYaw = body.rotation.y
-        chase(body, player.kmh)
+      const focus = player.id === frame.you
+      const brake = focus ? liveBrake / 255 : 0
+      const motion = {
+        speed: local?.speed ?? player.kmh / 3.6, vx: local?.vx ?? player.vx, vz: local?.vz ?? player.vz,
+        boost: local?.boost || player.notice === 'Nitro', drift: local?.drift || player.notice === 'Drift',
+        brake, focus, impact: delta > 0 && impacts.delete(player.id) && !jump && !snap,
       }
+      if (focus) {
+        model.lights.emissiveIntensity = T.MathUtils.lerp(brakeGlow.idle, brakeGlow.active, brake)
+        speed = motion.speed
+        chase(body, motion, { delta, snap: jump || snap })
+        lights.update(model, brake)
+        if (delta > 0 || jump || snap) weather.update(delta, motion)
+        render.follow(body.position)
+      }
+      if (delta > 0 && (!player.finished || focus)) particles.trail(body, motion, delta)
     }
+    snap = false
     camera.updateProjectionMatrix()
-    renderer.render(scene,camera)
+    if (delta > 0) particles.update(delta)
+    render.draw(camera, speed)
   }
   function tick(now: number) {
     const delta = Math.max(0,Math.min((now-time)/1000,step*5))
     time = now
     if (live) {
       if (budget.frame(now, document.hidden)) resize()
-      drawLive(live, delta)
+      drawLive(live, document.hidden ? 0 : delta)
       return
     }
     if (!driving && !redraw) return
+    if (driving && budget.frame(now, document.hidden)) resize()
     redraw = false
     if (driving) elapsed += delta
+    let impact = false
     while (elapsed >= step) {
       const input = read() ?? neutral
       Object.assign(previous,pose)
+      const revision = run.revision
       run.tick(input)
       if (Math.hypot(previous.x-pose.x,previous.z-pose.z)>2 || Math.abs(previous.yaw-pose.yaw)>Math.PI) {
         Object.assign(previous,pose)
-        chaseYaw = pose.yaw
+        snap = true
       }
-      car.lights.color.setHex(input.brake ? 0xff9074 : 0xe32526)
+      if (run.revision !== revision) {
+        if (run.snapshot().notice === 'Kembali ke checkpoint') {
+          Object.assign(previous, pose)
+          snap = true
+        }
+        else impact = true
+      }
+      soloBrake = input.brake
+      car.lights.emissiveIntensity = T.MathUtils.lerp(brakeGlow.idle, brakeGlow.active, soloBrake / 255)
       for (const wheel of car.front) wheel.rotation.y = -.45*pose.steer
       elapsed -= step
       if (run.finished) { driving = false; elapsed = 0; break }
     }
-    const mix = driving ? elapsed/step : 1
-    const {lerp,damp} = T.MathUtils
+    const mix = preview || snap || run.finished ? 1 : elapsed/step
+    const {lerp} = T.MathUtils
     const yaw = lerp(previous.yaw,pose.yaw,mix)
     car.body.rotation.y = yaw
+    travel.copy(car.body.position).negate()
     car.body.position.set(lerp(previous.x,pose.x,mix),0,lerp(previous.z,pose.z,mix))
+    if (!snap) car.spinWheels(signedTravel(travel.add(car.body.position), yaw))
+    render.follow(car.body.position)
     replay(ghost,preview ? null : run.best,run.seconds)
     if (preview) {
       camera.position.set(3.35,1.95,4.9)
       camera.lookAt(innerWidth > 850 ? -3.9 : 0,1,-.6)
       camera.fov = 49
     } else {
-      chaseYaw = damp(chaseYaw,yaw,9,delta)
-      chase(car.body, pose.speed*3.6)
+      if (snap) { particles.reset(trackId); weather.reset() }
+      const motion = { ...pose, brake: soloBrake / 255, focus: true, impact: impact && !snap }
+      chase(car.body, motion, { delta: driving ? delta : 0, snap })
+      if (driving) {
+        particles.trail(car.body, motion, delta)
+        particles.update(delta)
+        weather.update(delta, motion)
+      }
     }
+    snap = preview
+    lights.update(car, soloBrake / 255)
     camera.updateProjectionMatrix()
-    renderer.render(scene,camera)
+    render.draw(camera, driving && !preview ? pose.speed : 0)
     if (!preview && (now-lastUpdate>=33 || run.finished)) {
       lastUpdate = now
       publish?.(snapshot())
@@ -242,7 +311,7 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
       if (selection.carId !== next.carId || selection.color !== next.color) {
         disposeCar(car.body)
         disposeCar(ghost)
-        car = makeCar(next.color, next.carId)
+        car = raceCar(next)
         ghost = ghostCar(next)
         scene.add(car.body, ghost)
       }
@@ -262,19 +331,33 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
         car.body.visible = frame === null
         ghost.visible = false
         dropPrediction()
+        impacts.clear()
+        if (!frame) { particles.reset(trackId); weather.reset() }
+        lights.reset()
+        snap = true
         redraw = true
       }
       for (const [id, model] of fleet) {
         const player = frame?.players.find(candidate => candidate.id === id)
         if (!changed && player?.carId === model.carId && player.color === model.color) continue
+        impacts.delete(id)
         disposeCar(model.body)
         fleet.delete(id)
       }
       const previousDriver = live?.players.find(player => player.id === live?.you)
+      if (frame && !changed) for (const player of frame.players) {
+        const before = live?.players.find(candidate => candidate.id === player.id)
+        if (before && player.revision !== before.revision && player.notice === 'Benturan') impacts.add(player.id)
+      }
       live = frame
       if (frame) {
         const you = frame.players.find(player => player.id === frame.you)
-        if (previousDriver?.carId !== you?.carId || previousDriver?.color !== you?.color) dropPrediction()
+        if (previousDriver?.carId !== you?.carId || previousDriver?.color !== you?.color) {
+          dropPrediction()
+          lights.reset()
+          snap = true
+        }
+        if (you?.revision !== previousDriver?.revision && you?.notice === 'Kembali ke checkpoint') snap = true
         if (you && !you.finished) reconcile(you)
         else dropPrediction()
       }
@@ -282,6 +365,7 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
     predict,
     mode(mode: 'menu'|'pause'|'drive') {
       driving = mode === 'drive'
+      if (!driving) budget.frame(time,true)
       if (mode === 'menu') { preview = true; reset() }
       if (driving) {
         run.resume()
@@ -291,6 +375,22 @@ export function engine(canvas: HTMLCanvasElement, read: () => Input | null, hapt
         publish?.(snapshot())
       }
       redraw = true
+    },
+    dispose() {
+      renderer.setAnimationLoop(null)
+      window.removeEventListener('resize',resize)
+      canvas.removeEventListener('webglcontextrestored',resize)
+      lights.dispose()
+      particles.dispose()
+      weather.dispose()
+      dropPrediction()
+      physics.free()
+      disposeCar(car.body)
+      disposeCar(ghost)
+      for (const model of fleet.values()) disposeCar(model.body)
+      fleet.clear()
+      disposeCourse()
+      render.dispose()
     }
   }
 }

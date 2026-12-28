@@ -9,3 +9,8 @@ certs/
 phase1/*
 !phase1/protocol.schema.json
 .playwright-mcp
+arunika-console.txt
+arunika-network.txt
+arunika-high.png
+night-arunika.jpg
+sunset-upgrade.jpg

@@ -15,12 +15,14 @@ export function frameBudget() {
   let windowStart = 0
   let intervals = 0
   let streak = 0
+  let previousStall = false
 
   function restart(now: number | undefined) {
     previous = now
     windowStart = now ?? 0
     intervals = 0
     streak = 0
+    previousStall = false
   }
 
   return {
@@ -36,11 +38,18 @@ export function frameBudget() {
         restart(undefined)
         return false
       }
-      if (previous === undefined || now < previous || now - previous >= stallMs) {
+      if (previous === undefined || now < previous) {
         restart(now)
         return false
       }
       if (now === previous) return false
+      const stalled = now - previous >= stallMs
+      if (stalled && !previousStall) {
+        restart(now)
+        previousStall = true
+        return false
+      }
+      previousStall = stalled
       previous = now
       intervals++
       const elapsed = now - windowStart
